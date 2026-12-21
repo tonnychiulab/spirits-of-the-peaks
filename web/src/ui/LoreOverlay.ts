@@ -11,6 +11,11 @@ import {
   type PedestalId,
 } from '../core/GameState.ts';
 import { bopomofoToKeyLabel } from '../core/BopomofoKeyboard.ts';
+import {
+  headingToCardinalZh,
+  shortestAngleDeltaDeg,
+  type TargetBearing,
+} from '../core/CompassNav.ts';
 import type { WasmBridge } from '../core/WasmBridge.ts';
 
 export interface LoreOverlayCallbacks {
@@ -22,6 +27,7 @@ export interface LoreOverlayCallbacks {
   onToggleTravelMode: () => 'motorcycle' | 'walking';
   onToggleCameraMode: () => 'third_person' | 'first_person';
   onRescueToRoad: () => void;
+  onAlignHeading: () => void;
   onInteractClick: () => void;
   onTouchMove: (forward: number, right: number) => void;
   onTouchLook: (dx: number, dy: number) => void;
@@ -52,6 +58,9 @@ export class LoreOverlay {
   private startBanner!: HTMLElement;
   private pedestalModal!: HTMLElement;
   private codexModal!: HTMLElement;
+  private survivalModal!: HTMLElement;
+  private compassTrackEl!: HTMLElement;
+  private compassReadoutEl!: HTMLElement;
 
   private activeCategory: EcologyCategory = 'landscape';
   private showKeyHints = false;
@@ -82,14 +91,24 @@ export class LoreOverlay {
         <div class="hud-objective" id="hud-region" style="color:#7dd3fc;font-weight:600;margin-top:3px;">太魯閣・立霧溪峽谷車道</div>
         <div class="hud-objective" id="hud-objective"></div>
         <div class="hud-actions">
-          <button class="hud-chip-btn" id="btn-travel" type="button">[Alt+R] 騎車中</button>
-          <button class="hud-chip-btn" id="btn-cam" type="button">[Alt+V] 第三人稱</button>
-          <button class="hud-chip-btn" id="btn-rescue" type="button">[Alt+H] 回到路面</button>
-          <button class="hud-chip-btn" id="btn-keyhints" type="button">鍵位提示：關</button>
-          <button class="hud-chip-btn" id="btn-codex" type="button">[Tab] 百岳圖鑑</button>
-          <button class="hud-chip-btn" id="btn-mute" type="button">[Alt+M] 音效：開</button>
-          <button class="hud-chip-btn" id="btn-bloom" type="button">[Alt+B] 輝光：開</button>
+          <button class="hud-chip-btn" id="btn-travel" type="button">🏍️ [Alt+R] 騎車中</button>
+          <button class="hud-chip-btn" id="btn-cam" type="button">👁️ [Alt+V] 第三人稱</button>
+          <button class="hud-chip-btn" id="btn-align" type="button">🧭 [Alt+N] 對正目標</button>
+          <button class="hud-chip-btn" id="btn-rescue" type="button">🛣️ [Alt+H] 回到路面</button>
+          <button class="hud-chip-btn" id="btn-keyhints" type="button">⌨️ 鍵位提示：關</button>
+          <button class="hud-chip-btn" id="btn-codex" type="button">📖 [Tab] 百岳圖鑑</button>
+          <button class="hud-chip-btn" id="btn-survival" type="button">🌿 野外辨位</button>
+          <button class="hud-chip-btn" id="btn-mute" type="button">🔊 [Alt+M] 音效：開</button>
+          <button class="hud-chip-btn" id="btn-bloom" type="button">✨ [Alt+B] 輝光：開</button>
         </div>
+      </div>
+
+      <div class="hud-compass-top">
+        <button class="compass-bar-btn" id="btn-compass-align" type="button" title="點擊一鍵平滑對正目標方向 (Alt+N)">
+          <div class="compass-center-notch"></div>
+          <div class="compass-track" id="compass-track"></div>
+          <div class="compass-readout" id="compass-readout">🧭 北 N · 000°</div>
+        </button>
       </div>
 
       <div class="hud-crosshair" aria-hidden="true"></div>
@@ -115,6 +134,40 @@ export class LoreOverlay {
 
       <div class="modal-backdrop" id="pedestal-modal" role="dialog" aria-modal="true"></div>
       <div class="modal-backdrop" id="codex-modal" role="dialog" aria-modal="true"></div>
+      <div class="modal-backdrop" id="survival-modal" role="dialog" aria-modal="true">
+        <div class="modal-panel">
+          <div class="modal-header">
+            <div>
+              <h2>🌿 台灣高山野外自然辨位小抄</h2>
+              <div class="modal-subtitle">轉暈時別緊張！隨時可按 🧭 [Alt+N] 或點擊上方指北針自動對正目標方向</div>
+            </div>
+            <button class="btn-close" id="btn-close-survival" type="button">返回山林 (Esc)</button>
+          </div>
+          <div class="survival-grid">
+            <div class="survival-card">
+              <h3>☀️ 看太陽與樹影</h3>
+              <p>
+                台灣位處北半球，太陽自東方升起（遊戲中即為中央山脈晨曦方向）、正午偏<strong>正南</strong>、傍晚落於西方。<br />
+                正午時分直立木棍或樹幹的影子會指向<strong>正北方</strong>；手錶時針對準太陽，時針與 12 點夾角平分線即約略指向正南。
+              </p>
+            </div>
+            <div class="survival-card">
+              <h3>🌿 看植物與苔蘚</h3>
+              <p>
+                在北半球台灣山林裡，山坡與獨立巨木的<strong>南面向陽</strong>、日照充足，樹葉枝枒通常較茂密、切面年輪間距較寬；<br />
+                <strong>北面背陰潮濕</strong>，樹皮基部與高山巨石表面常覆蓋較厚實的青苔與地衣。
+              </p>
+            </div>
+            <div class="survival-card">
+              <h3>🌙 看月亮與北極星</h3>
+              <p>
+                經典口訣<strong>「上上上西西、下下下東東」</strong>：上弦月（右半亮）黃昏出現在南方、半夜落西；下弦月（左半亮）半夜東升、清晨在南方。<br />
+                晴朗山夜則順著北斗七星勺口兩顆星向外延伸 5 倍距離，即可找到正北方的<strong>北極星</strong>。
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
 
       <div class="start-banner" id="start-banner">
         <div class="start-card">
@@ -126,7 +179,8 @@ export class LoreOverlay {
             於共鳴石台拼出台灣百岳地景與 27 種高山動植物自然圖鑑。
           </p>
           <div class="start-controls-hint">
-            桌機：方向鍵 ↑↓←→ 駕駛／徒步 · Shift 加速 · Space 跳躍 · <strong>直接敲台灣大千注音收錄石印＆石台盲打（免切輸入法、免按 E）</strong> · Enter 開石台／凝印 · Alt+R 騎步 · Alt+V 視角 · Alt+H 回路面<br />
+            桌機：方向鍵 ↑↓←→ 駕駛／徒步 · Shift 加速 · Space 跳躍 · <strong>直接敲台灣大千注音收錄石印＆石台盲打（免切輸入法、免按 E）</strong><br />
+            快捷鍵：🏍️ Alt+R 騎步 · 👁️ Alt+V 視角 · 🧭 Alt+N 自動對正防頭暈 · 🛣️ Alt+H 回路面 · 📖 Tab 圖鑑 · 🌿 野外辨位<br />
             手機 / 平板：左側搖桿駕駛／移動 · 右側滑動視角 · 右下角切換騎步、回路面、跳躍與互動
           </div>
           <button class="btn-primary" id="btn-start-journey" type="button">啟程巡山</button>
@@ -148,6 +202,22 @@ export class LoreOverlay {
     this.startBanner = this.root.querySelector('#start-banner')!;
     this.pedestalModal = this.root.querySelector('#pedestal-modal')!;
     this.codexModal = this.root.querySelector('#codex-modal')!;
+    this.survivalModal = this.root.querySelector('#survival-modal')!;
+    this.compassTrackEl = this.root.querySelector('#compass-track')!;
+    this.compassReadoutEl = this.root.querySelector('#compass-readout')!;
+
+    this.root.querySelector('#btn-align')!.addEventListener('click', () => {
+      this.callbacks.onAlignHeading();
+    });
+    this.root.querySelector('#btn-compass-align')!.addEventListener('click', () => {
+      this.callbacks.onAlignHeading();
+    });
+    this.root.querySelector('#btn-survival')!.addEventListener('click', () => {
+      this.survivalModal.classList.toggle('open');
+    });
+    this.root.querySelector('#btn-close-survival')!.addEventListener('click', () => {
+      this.survivalModal.classList.remove('open');
+    });
 
     this.travelBtn.addEventListener('click', () => {
       const m = this.callbacks.onToggleTravelMode();
@@ -178,17 +248,17 @@ export class LoreOverlay {
 
     this.muteBtn.addEventListener('click', () => {
       const muted = this.callbacks.onToggleMute();
-      this.muteBtn.textContent = muted ? '[Alt+M] 音效：關' : '[Alt+M] 音效：開';
+      this.muteBtn.textContent = muted ? '🔇 [Alt+M] 音效：關' : '🔊 [Alt+M] 音效：開';
     });
 
     this.bloomBtn.addEventListener('click', () => {
       const enabled = this.callbacks.onToggleBloom();
-      this.bloomBtn.textContent = enabled ? '[Alt+B] 輝光：開' : '[Alt+B] 輝光：關';
+      this.bloomBtn.textContent = enabled ? '✨ [Alt+B] 輝光：開' : '🌑 [Alt+B] 輝光：關';
     });
 
     this.keyHintBtn.addEventListener('click', () => {
       this.showKeyHints = this.callbacks.onToggleKeyHints();
-      this.keyHintBtn.textContent = this.showKeyHints ? '鍵位提示：開' : '鍵位提示：關';
+      this.keyHintBtn.textContent = this.showKeyHints ? '⌨️ 鍵位提示：開' : '⌨️ 鍵位提示：關';
       this.renderState(this.gameState.getSnapshot());
     });
 
@@ -305,11 +375,53 @@ export class LoreOverlay {
 
   syncModeButtons(travel?: 'motorcycle' | 'walking', cam?: 'third_person' | 'first_person'): void {
     if (travel) {
-      this.travelBtn.textContent = travel === 'motorcycle' ? '[Alt+R] 騎車中' : '[Alt+R] 徒步中';
+      this.travelBtn.textContent = travel === 'motorcycle' ? '🏍️ [Alt+R] 騎車中' : '🥾 [Alt+R] 徒步中';
     }
     if (cam) {
-      this.camBtn.textContent = cam === 'third_person' ? '[Alt+V] 第三人稱' : '[Alt+V] 第一人稱';
+      this.camBtn.textContent = cam === 'third_person' ? '👁️ [Alt+V] 第三人稱' : '🔭 [Alt+V] 第一人稱';
     }
+  }
+
+  closeSurvivalModal(): boolean {
+    if (this.survivalModal.classList.contains('open')) {
+      this.survivalModal.classList.remove('open');
+      return true;
+    }
+    return false;
+  }
+
+  /** 即時更新上方百岳指北針刻度帶（北 N、☀️ 東方太陽與 🎯 目標石台方向距離） */
+  updateCompass(headingDeg: number, targetLabel: string, target: TargetBearing): void {
+    const cardinal = headingToCardinalZh(headingDeg);
+    const degStr = String(Math.round(headingDeg) % 360).padStart(3, '0');
+    this.compassReadoutEl.textContent = `🧭 ${cardinal} ${degStr}° · 🎯 ${targetLabel} ${Math.round(target.distanceMeters)}m`;
+
+    const marks: Array<{ deg: number; label: string; cls: string }> = [
+      { deg: 0, label: '北 N', cls: 'north' },
+      { deg: 45, label: '東北', cls: '' },
+      { deg: 90, label: '☀️ 東 E', cls: 'sun' },
+      { deg: 135, label: '東南', cls: '' },
+      { deg: 180, label: '南 S', cls: '' },
+      { deg: 225, label: '西南', cls: '' },
+      { deg: 270, label: '西 W', cls: '' },
+      { deg: 315, label: '西北', cls: '' },
+    ];
+
+    const parts: string[] = [];
+    for (const m of marks) {
+      const delta = shortestAngleDeltaDeg(headingDeg, m.deg);
+      if (Math.abs(delta) <= 78) {
+        const leftPct = 50 + (delta / 78) * 46;
+        parts.push(`<span class="compass-mark ${m.cls}" style="left:${leftPct.toFixed(1)}%">${m.label}</span>`);
+      }
+    }
+
+    const tDelta = shortestAngleDeltaDeg(headingDeg, target.bearingDeg);
+    const clampedTarget = Math.max(-74, Math.min(74, tDelta));
+    const tPct = 50 + (clampedTarget / 78) * 46;
+    parts.push(`<span class="compass-mark target" style="left:${tPct.toFixed(1)}%">◆</span>`);
+
+    this.compassTrackEl.innerHTML = parts.join('');
   }
 
   updateAltitude(meters: number, regionName?: string, speedKmh?: number): void {

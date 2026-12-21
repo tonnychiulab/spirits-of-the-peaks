@@ -6,6 +6,7 @@ import './style.css';
 import { DEFAULT_TERRAIN_CONFIG, WasmBridge } from './core/WasmBridge.ts';
 import { GameState } from './core/GameState.ts';
 import { bopomofoToKeyLabel, codeToBopomofo } from './core/BopomofoKeyboard.ts';
+import { computeTargetBearing, yawToCompassHeading } from './core/CompassNav.ts';
 import { MountainMesh } from './world/MountainMesh.ts';
 import { RiverStream } from './world/RiverStream.ts';
 import { AlpineFlora } from './world/AlpineFlora.ts';
@@ -110,6 +111,23 @@ async function bootstrap(): Promise<void> {
     navigator.maxTouchPoints > 0 ||
     window.matchMedia('(pointer: coarse)').matches;
 
+  const getActiveNavTarget = (): { x: number; z: number; label: string } => {
+    const snap = gameState.getSnapshot();
+    if (!snap.effects.fogCleared) {
+      return { x: 18, z: -26, label: '武嶺觀雲石台' };
+    }
+    return { x: 0, z: -205, label: '玉山主峰印台' };
+  };
+
+  const alignPlayerToTarget = () => {
+    const target = getActiveNavTarget();
+    const bearing = computeTargetBearing(player.position.x, player.position.z, target.x, target.z);
+    player.alignHeadingToYaw(
+      bearing.targetYawRad,
+      `🧭 已平滑對正「${target.label}」（距離 ${Math.round(bearing.distanceMeters)}m）。`,
+    );
+  };
+
   const player = new PlayerController({
     camera,
     domElement: canvas,
@@ -133,6 +151,9 @@ async function bootstrap(): Promise<void> {
     },
     onSafetyNotice: (message) => {
       overlayRef?.showNotice(message);
+    },
+    onAlignRequested: () => {
+      alignPlayerToTarget();
     },
   });
   scene.add(player.avatar.group);
@@ -176,7 +197,8 @@ async function bootstrap(): Promise<void> {
     },
     onToggleTravelMode: () => player.toggleTravelMode(),
     onToggleCameraMode: () => player.toggleCameraMode(),
-    onRescueToRoad: () => player.rescueToSafeRoad('已一鍵平安返回最近的安全車道／步道。'),
+    onRescueToRoad: () => player.rescueToSafeRoad('🛣️ 已一鍵平安返回最近的安全車道／步道。'),
+    onAlignHeading: () => alignPlayerToTarget(),
     onInteractClick: () => {
       if (currentInteractAction) currentInteractAction();
     },
@@ -224,6 +246,7 @@ async function bootstrap(): Promise<void> {
     }
 
     if (e.code === 'Escape') {
+      if (overlay.closeSurvivalModal()) return;
       if (snap.phase !== 'EXPLORING') {
         gameState.closeOverlay();
       }
@@ -237,12 +260,12 @@ async function bootstrap(): Promise<void> {
         const next = !synth.isMuted();
         synth.setMuted(next);
         const btn = document.querySelector('#btn-mute');
-        if (btn) btn.textContent = next ? '[Alt+M] 音效：關' : '[Alt+M] 音效：開';
+        if (btn) btn.textContent = next ? '🔇 [Alt+M] 音效：關' : '🔊 [Alt+M] 音效：開';
       } else if (e.code === 'KeyB') {
         e.preventDefault();
         bloomEnabled = !bloomEnabled;
         const btn = document.querySelector('#btn-bloom');
-        if (btn) btn.textContent = bloomEnabled ? '[Alt+B] 輝光：開' : '[Alt+B] 輝光：關';
+        if (btn) btn.textContent = bloomEnabled ? '✨ [Alt+B] 輝光：開' : '🌑 [Alt+B] 輝光：關';
       }
       return;
     }
@@ -347,6 +370,15 @@ async function bootstrap(): Promise<void> {
     const region = wasm.getCorridorRegionName(player.position.z);
     const speedMs = player.getCurrentSpeed();
     overlay.updateAltitude(altMeters, region, speedMs * 2.2);
+
+    const navTarget = getActiveNavTarget();
+    const targetBearing = computeTargetBearing(
+      player.position.x,
+      player.position.z,
+      navTarget.x,
+      navTarget.z,
+    );
+    overlay.updateCompass(yawToCompassHeading(player.getYaw()), navTarget.label, targetBearing);
 
     const altRatio = THREE.MathUtils.clamp((altMeters - 600) / (3952 - 600), 0, 1);
     const riverProx = player.position.z > 80 ? THREE.MathUtils.clamp((player.position.z - 80) / 170, 0, 1) : 0;

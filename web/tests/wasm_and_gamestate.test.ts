@@ -7,6 +7,12 @@ import {
   DAQIAN_CODE_MAP,
 } from '../src/core/BopomofoKeyboard.ts';
 import {
+  computeTargetBearing,
+  headingToCardinalZh,
+  shortestAngleDeltaDeg,
+  yawToCompassHeading,
+} from '../src/core/CompassNav.ts';
+import {
   ALL_BOPOMOFO_SYMBOLS,
   RUNE_PLACEMENTS,
   TAIWAN_ECOLOGY_CATALOG,
@@ -183,5 +189,31 @@ describe('Spirits of the Peaks — C++20 Wasm Core & Taiwan Ecology Integration'
     const cloudRes = bridge.evaluateSequence(cloudKeys);
     expect(cloudRes.isResonanceTriggered).toBe(true);
     expect(cloudRes.actionCode).toBe('CLEAR_FOG');
+  });
+
+  it('computes accurate compass headings, cardinal directions & anti-dizziness target alignment', () => {
+    expect(Math.round(yawToCompassHeading(0))).toBe(0);
+    expect(Math.round(yawToCompassHeading(-Math.PI / 2))).toBe(90);
+    expect(Math.round(yawToCompassHeading(Math.PI))).toBe(180);
+    expect(Math.round(yawToCompassHeading(Math.PI / 2))).toBe(270);
+
+    expect(headingToCardinalZh(0)).toBe('北 N');
+    expect(headingToCardinalZh(90)).toBe('東 E');
+    expect(headingToCardinalZh(180)).toBe('南 S');
+    expect(headingToCardinalZh(270)).toBe('西 W');
+
+    expect(shortestAngleDeltaDeg(350, 10)).toBe(20);
+    expect(shortestAngleDeltaDeg(10, 350)).toBe(-20);
+
+    // 目標在正北方 (0, -200) -> 方位角 0°、targetYaw 0
+    const northTarget = computeTargetBearing(0, 0, 0, -200);
+    expect(Math.round(northTarget.bearingDeg)).toBe(0);
+    expect(Math.round(northTarget.distanceMeters)).toBe(200);
+    expect(Math.abs(northTarget.targetYawRad)).toBeLessThan(1e-6);
+
+    // 目標在正東方 (100, 0) -> 方位角 90°
+    const eastTarget = computeTargetBearing(0, 0, 100, 0);
+    expect(Math.round(eastTarget.bearingDeg)).toBe(90);
+    expect(Math.round(eastTarget.distanceMeters)).toBe(100);
   });
 });

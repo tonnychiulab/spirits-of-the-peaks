@@ -50,6 +50,10 @@ export class PlayerController {
   private lastMistWarningAt = 0;
   private lastGuardrailNoticeAt = 0;
 
+  // 防頭暈自動平滑對正目標方向狀態
+  private alignTargetYaw: number | null = null;
+  private alignTimer = 0;
+
   // 人車安全歸位記錄點（定期記錄於合法路面／步道之安全座標）
   private readonly lastSafePosition = new THREE.Vector3();
   private lastSafeYaw = 0;
@@ -68,6 +72,7 @@ export class PlayerController {
   private readonly onMistBarrierHit: () => void;
   private readonly onModeChanged: (travel: TravelMode, cam: CameraMode) => void;
   private readonly onSafetyNotice: (message: string) => void;
+  private readonly onAlignRequested: () => void;
 
   constructor(options: {
     camera: THREE.PerspectiveCamera;
@@ -82,6 +87,7 @@ export class PlayerController {
     onMistBarrierHit: () => void;
     onModeChanged: (travel: TravelMode, cam: CameraMode) => void;
     onSafetyNotice: (message: string) => void;
+    onAlignRequested: () => void;
   }) {
     this.camera = options.camera;
     this.domElement = options.domElement;
@@ -93,6 +99,7 @@ export class PlayerController {
     this.onMistBarrierHit = options.onMistBarrierHit;
     this.onModeChanged = options.onModeChanged;
     this.onSafetyNotice = options.onSafetyNotice;
+    this.onAlignRequested = options.onAlignRequested;
     this.worldHalfBound = options.worldSize * 0.46;
 
     this.avatar = new RiderAvatar();
@@ -129,7 +136,10 @@ export class PlayerController {
         this.toggleCameraMode();
       } else if (e.code === 'KeyH') {
         e.preventDefault();
-        this.rescueToSafeRoad('手動返回最近的安全車道／步道。');
+        this.rescueToSafeRoad('🛣️ 手動返回最近的安全車道／步道。');
+      } else if (e.code === 'KeyN') {
+        e.preventDefault();
+        this.onAlignRequested();
       }
       return;
     }
@@ -224,6 +234,19 @@ export class PlayerController {
 
   getCameraMode(): CameraMode {
     return this.cameraMode;
+  }
+
+  /** 平滑溫柔地將車頭與鏡頭對準指定目標方向（防 3D 頭暈自動回正） */
+  alignHeadingToYaw(targetYawRad: number, noticeText?: string): void {
+    this.alignTargetYaw = targetYawRad;
+    this.alignTimer = 0.75;
+    if (noticeText) {
+      this.onSafetyNotice(noticeText);
+    }
+  }
+
+  getYaw(): number {
+    return this.yaw;
   }
 
   getCurrentSpeed(): number {
@@ -328,7 +351,9 @@ export class PlayerController {
 
         steerVisual = input.right;
         if (Math.abs(input.right) > 0.01) {
-          const turnRate = 1.65 * (0.45 + 0.55 * Math.min(1, Math.abs(this.currentSpeed) / 14));
+          this.alignTargetYaw = null;
+          // 柔和轉向角速度，減少 3D 畫面急甩造成頭暈
+          const turnRate = 1.45 * (0.45 + 0.55 * Math.min(1, Math.abs(this.currentSpeed) / 14));
           const dirSign = this.currentSpeed >= -0.2 ? 1 : -1;
           this.yaw -= input.right * turnRate * dirSign * safeDt;
         }
@@ -336,14 +361,29 @@ export class PlayerController {
         const forwardVec = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
         moveDelta.addScaledVector(forwardVec, this.currentSpeed * safeDt);
       } else {
-        // 徒步探索模式：方向鍵 ↑↓ 前進後退、←→ 平滑左右轉身（單手方向鍵即可順走，左手空出來隨時盲打注音！）
+        // 徒步探索模式：方向鍵 ↑↓ 前進後退、←→ 溫和平滑左右轉身
         if (Math.abs(input.right) > 0.01) {
-          this.yaw -= input.right * 2.15 * safeDt;
+          this.alignTargetYaw = null;
+          this.yaw -= input.right * 1.75 * safeDt;
         }
         const speed = input.sprint ? this.walkSprintSpeed : this.walkSpeed;
         const forwardVec = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
         moveDelta.addScaledVector(forwardVec, input.forward * speed * safeDt);
         this.currentSpeed = Math.hypot(moveDelta.x, moveDelta.z) / Math.max(1e-4, safeDt);
+      }
+
+      // 執行平滑自動對正（沿最短旋轉角度緩慢回正，同時將仰角歸平）
+      if (this.alignTargetYaw !== null) {
+        let diff = this.alignTargetYaw - this.yaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        this.yaw += diff * Math.min(1, safeDt * 6.5);
+        this.pitch = THREE.MathUtils.lerp(this.pitch, 0.12, Math.min(1, safeDt * 6.5));
+        this.alignTimer -= safeDt;
+        if (Math.abs(diff) < 0.015 || this.alignTimer <= 0) {
+          this.yaw = this.alignTargetYaw;
+          this.alignTargetYaw = null;
+        }
       }
 
       const candidateX = THREE.MathUtils.clamp(
