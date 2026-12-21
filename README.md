@@ -121,3 +121,16 @@ cd web
 npm run verify
 ```
 涵蓋 `g++ -std=c++20` 原生核心測試、`tsc --noEmit`、`vitest run`（真實 `.wasm` 載入、27 組生態詞庫與 41 鍵台灣大千映射測試）、`vite build` 與靜態資源完整性稽核。
+
+---
+
+## 致謝與參考開源專案 (Acknowledgements)
+
+本作能順利完成並於瀏覽器流暢呈現台灣百岳 3D 山林與注音文化，特別感謝以下開源專案、字型與基礎設施：
+
+- **[Three.js](https://threejs.org/)** — 3D WebGL 渲染引擎、`TextGeometry` 立體注音石印與 `UnrealBloomPass` 後處理輝光管線。
+- **[Emscripten](https://emscripten.org/)** — 將 C++20 地形生成與注音 Trie 引擎編譯為高效能 WebAssembly，並提供 Embind 與 Zero-Copy 記憶體視圖。
+- **[Google Noto Sans TC](https://fonts.google.com/noto/specimen/Noto+Sans+TC)**（SIL Open Font License 1.1）— 提供清晰完整的台灣注音符號字形，經子集化後用於 3D 立體注音石碑。
+- **[Vite](https://vite.dev/) · [TypeScript](https://www.typescriptlang.org/) · [Vitest](https://vitest.dev/) · [opentype.js](https://opentype.js.org/)** — 現代化前端建置、型別安全、自動化測試與字型子集轉換工具鏈。
+- **[Cloudflare Pages](https://pages.cloudflare.com/) & [GitHub Actions](https://github.com/features/actions)** — 提供全球邊緣靜態託管與自動化建置驗證 CI。
+- **台灣山林與生態保育精神** — 致敬太魯閣、合歡山、雪山與玉山國家公園及所有守護台灣高山原生動植物的巡山員與生態研究者。

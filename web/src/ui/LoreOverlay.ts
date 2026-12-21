@@ -184,6 +184,9 @@ export class LoreOverlay {
             手機 / 平板：左側搖桿駕駛／移動 · 右側滑動視角 · 右下角切換騎步、回路面、跳躍與互動
           </div>
           <button class="btn-primary" id="btn-start-journey" type="button">啟程巡山</button>
+          <div class="credits-footer">
+            致謝開源專案：Three.js · Emscripten (Wasm) · Google Noto Sans TC (SIL OFL) · Vite · Vitest · opentype.js · Cloudflare Pages
+          </div>
         </div>
       </div>
     `;
@@ -620,6 +623,16 @@ export class LoreOverlay {
         </div>
         <div class="codex-tabs">${tabsHtml}</div>
         <div class="codex-list">${cardsHtml}</div>
+        <div class="codex-credits">
+          <strong>開源致謝</strong>：
+          <a href="https://threejs.org/" target="_blank" rel="noopener noreferrer">Three.js</a> ·
+          <a href="https://emscripten.org/" target="_blank" rel="noopener noreferrer">Emscripten</a> ·
+          <a href="https://fonts.google.com/noto/specimen/Noto+Sans+TC" target="_blank" rel="noopener noreferrer">Noto Sans TC (SIL OFL)</a> ·
+          <a href="https://vite.dev/" target="_blank" rel="noopener noreferrer">Vite</a> ·
+          <a href="https://vitest.dev/" target="_blank" rel="noopener noreferrer">Vitest</a> ·
+          <a href="https://opentype.js.org/" target="_blank" rel="noopener noreferrer">opentype.js</a> ·
+          <a href="https://pages.cloudflare.com/" target="_blank" rel="noopener noreferrer">Cloudflare Pages</a>
+        </div>
       </div>
     `;
 
