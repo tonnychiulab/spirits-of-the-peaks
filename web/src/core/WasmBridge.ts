@@ -24,6 +24,8 @@ export interface TerrainMeshBuffers {
   normals: Float32Array;
   indices: Uint32Array;
   trailMask: Float32Array;
+  roadMask: Float32Array;
+  riverMask: Float32Array;
   waypoints: TrailWaypoint[];
 }
 
@@ -46,8 +48,12 @@ interface EmbindTerrainGenerator {
   getNormalsView(): Float32Array;
   getIndicesView(): Uint32Array;
   getTrailMaskView(): Float32Array;
+  getRoadMaskView(): Float32Array;
+  getRiverMaskView(): Float32Array;
   getHeightAt(x: number, z: number): number;
   getTrailWeightAt(x: number, z: number): number;
+  getRoadWeightAt(x: number, z: number): number;
+  getRiverWeightAt(x: number, z: number): number;
   getWaypoints(): EmbindWaypointList;
   delete(): void;
 }
@@ -84,17 +90,14 @@ export interface TerrainConfig {
   seed: number;
 }
 
+/** v2.0 台灣山岳大走廊預設尺度（680m 四段式連續中央山脈） */
 export const DEFAULT_TERRAIN_CONFIG: TerrainConfig = {
-  gridSize: 193,
-  worldSize: 320,
-  maxHeight: 88,
+  gridSize: 225,
+  worldSize: 680,
+  maxHeight: 148,
   seed: 3952,
 };
 
-/**
- * 橋接 C++20 Emscripten WebAssembly 核心與 TypeScript 前端。
- * 封裝 Zero-Copy 視圖讀取、Embind 物件釋放與資料驅動台灣生態詞庫動態註冊。
- */
 export class WasmBridge {
   private module: SpiritsCoreModule | null = null;
   private terrain: EmbindTerrainGenerator | null = null;
@@ -149,16 +152,12 @@ export class WasmBridge {
     );
     this.terrain.generate();
 
-    // Zero-Copy 讀取 Wasm 線性記憶體視圖，立即建立安全快照交給 WebGL GPU 上傳（避免後續 heap 成長造成視圖失效）
-    const verticesView = this.terrain.getVerticesView();
-    const normalsView = this.terrain.getNormalsView();
-    const indicesView = this.terrain.getIndicesView();
-    const trailMaskView = this.terrain.getTrailMaskView();
-
-    const vertices = new Float32Array(verticesView);
-    const normals = new Float32Array(normalsView);
-    const indices = new Uint32Array(indicesView);
-    const trailMask = new Float32Array(trailMaskView);
+    const vertices = new Float32Array(this.terrain.getVerticesView());
+    const normals = new Float32Array(this.terrain.getNormalsView());
+    const indices = new Uint32Array(this.terrain.getIndicesView());
+    const trailMask = new Float32Array(this.terrain.getTrailMaskView());
+    const roadMask = new Float32Array(this.terrain.getRoadMaskView());
+    const riverMask = new Float32Array(this.terrain.getRiverMaskView());
 
     const wpList = this.terrain.getWaypoints();
     const waypoints: TrailWaypoint[] = [];
@@ -179,24 +178,40 @@ export class WasmBridge {
       normals,
       indices,
       trailMask,
+      roadMask,
+      riverMask,
       waypoints,
     };
   }
 
   getHeightAt(x: number, z: number): number {
-    if (!this.terrain) return 0;
-    return this.terrain.getHeightAt(x, z);
+    return this.terrain ? this.terrain.getHeightAt(x, z) : 0;
   }
 
   getTrailWeightAt(x: number, z: number): number {
-    if (!this.terrain) return 0;
-    return this.terrain.getTrailWeightAt(x, z);
+    return this.terrain ? this.terrain.getTrailWeightAt(x, z) : 0;
   }
 
-  /** 將世界 Y 座標映射為真實玉山海拔公尺（2,200m ~ 3,952m） */
+  getRoadWeightAt(x: number, z: number): number {
+    return this.terrain ? this.terrain.getRoadWeightAt(x, z) : 0;
+  }
+
+  getRiverWeightAt(x: number, z: number): number {
+    return this.terrain ? this.terrain.getRiverWeightAt(x, z) : 0;
+  }
+
+  /** 將世界 Y 座標映射為台灣山岳大走廊真實海拔（太魯閣 600m ~ 玉山主峰 3,952m） */
   worldYToAltitudeMeters(y: number): number {
-    const ratio = Math.max(0, Math.min(1, y / (this.config.maxHeight * 0.94)));
-    return Math.round(2200 + ratio * (3952 - 2200));
+    const ratio = Math.max(0, Math.min(1, (y - this.config.maxHeight * 0.06) / (this.config.maxHeight * 0.88)));
+    return Math.round(600 + ratio * (3952 - 600));
+  }
+
+  /** 依世界 Z 座標回傳目前所處四大山岳走廊區域 */
+  getCorridorRegionName(z: number): string {
+    if (z > 118) return '太魯閣・立霧溪峽谷車道';
+    if (z > -42) return '合歡山・台14甲武嶺稜線';
+    if (z > -138) return '雪山・冷杉黑森林步道';
+    return '玉山・3,952m 主峰碎石稜線';
   }
 
   normalizeToSyllables(tokens: string[]): string[] {
@@ -220,8 +235,7 @@ export class WasmBridge {
   }
 
   isValidMandarinSyllable(syllable: string): boolean {
-    if (!this.engine) return false;
-    return this.engine.isValidMandarinSyllable(syllable);
+    return this.engine ? this.engine.isValidMandarinSyllable(syllable) : false;
   }
 
   evaluateSequence(tokens: string[]): ResonanceResult {

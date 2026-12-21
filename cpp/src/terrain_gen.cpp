@@ -10,24 +10,37 @@ namespace spirits {
 
 namespace {
 
-constexpr float kPi = 3.14159265358979323846f;
-
 struct ControlPoint {
     float x;
     float z;
     float heightRatio; // relative to maxHeight
 };
 
-// 玉山主稜登山步道控制點（南側登山口 -> 鐵杉霧林 -> 圓柏箭竹坡 -> 風口觀雲石台 -> 雲霧石階 -> 3,952m 玉山主峰印台）
-constexpr std::array<ControlPoint, 8> kTrailControls = {{
-    {  0.0f,  112.0f, 0.34f }, // 0: 登山口稜線 (spawn)
-    {-16.0f,   82.0f, 0.42f }, // 1: 鐵杉霧林帶
-    { -8.0f,   48.0f, 0.51f }, // 2: 千年紅檜轉折
-    { 20.0f,   20.0f, 0.60f }, // 3: 玉山箭竹草坡
-    { 10.0f,   -4.0f, 0.68f }, // 4: 風口「觀雲石台」(overlook pedestal)
-    { -6.0f,  -22.0f, 0.77f }, // 5: 雲霧步道石階起點
-    {-12.0f,  -40.0f, 0.86f }, // 6: 碎石坡峭壁折返
-    {  0.0f,  -56.0f, 0.94f }, // 7: 3,952m 玉山「主峰印台」(summit pedestal)
+// v2.0 台灣山岳大走廊（680m 四段式連續中央山脈）：
+// 0~3: 太魯閣立霧溪峽谷盤山車道 -> 4~6: 合歡山武嶺稜線公路 (台14甲致敬)
+// -> 7~8: 雪山冷杉黑森林步道 -> 9~10: 玉山風口碎石坡與 3,952m 主峰印台
+constexpr std::array<ControlPoint, 11> kCorridorControls = {{
+    {  22.0f,  265.0f, 0.16f }, // 0: 太魯閣峽谷起點車道 (spawn)
+    {  18.0f,  208.0f, 0.21f }, // 1: 太魯閣大理石峭壁彎道
+    { -12.0f,  156.0f, 0.29f }, // 2: 立霧溪大橋上坡
+    { -44.0f,  106.0f, 0.39f }, // 3: 衝出峽谷・合歡山公路入口
+    {  10.0f,   58.0f, 0.49f }, // 4: 合歡山台14甲雲海大彎
+    {  46.0f,   12.0f, 0.58f }, // 5: 箭竹草坡稜線直道
+    {  18.0f,  -26.0f, 0.66f }, // 6: 合歡山武嶺 3,275m・觀雲石台 (overlook_pedestal)
+    { -20.0f,  -72.0f, 0.72f }, // 7: 雪山冷杉黑森林入口 (cloud_stairs_start)
+    { -34.0f, -124.0f, 0.79f }, // 8: 雪山黑森林幽徑穿出
+    { -12.0f, -166.0f, 0.87f }, // 9: 玉山風口碎石折返 (scree_switchback)
+    {   0.0f, -205.0f, 0.94f }, // 10: 玉山主峰 3,952m・主峰印台 (summit_pedestal)
+}};
+
+// 太魯閣立霧溪峽谷河道中心線（於南段深切峭壁谷底奔騰）
+constexpr std::array<ControlPoint, 6> kRiverControls = {{
+    { -26.0f,  320.0f, 0.055f },
+    { -22.0f,  245.0f, 0.065f },
+    { -34.0f,  182.0f, 0.080f },
+    { -10.0f,  132.0f, 0.095f },
+    {  34.0f,   95.0f, 0.110f },
+    {  95.0f,   72.0f, 0.125f },
 }};
 
 inline float fade(float t) {
@@ -56,11 +69,51 @@ inline float grad2(int hash, float x, float y) {
     }
 }
 
+template <std::size_t N>
+void samplePolyline(const std::array<ControlPoint, N>& pts,
+                    float worldX,
+                    float worldZ,
+                    float maxHeight,
+                    float& outDist,
+                    float& outTargetH,
+                    float& outT) {
+    float bestDistSq = 1e30f;
+    float bestH = maxHeight * pts[0].heightRatio;
+    float bestT = 0.0f;
+
+    const std::size_t segCount = N - 1;
+    for (std::size_t i = 0; i < segCount; ++i) {
+        const auto& a = pts[i];
+        const auto& b = pts[i + 1];
+        const float vx = b.x - a.x;
+        const float vz = b.z - a.z;
+        const float lenSq = vx * vx + vz * vz;
+        float u = 0.0f;
+        if (lenSq > 1e-5f) {
+            u = ((worldX - a.x) * vx + (worldZ - a.z) * vz) / lenSq;
+            u = std::clamp(u, 0.0f, 1.0f);
+        }
+        const float px = a.x + vx * u;
+        const float pz = a.z + vz * u;
+        const float dx = worldX - px;
+        const float dz = worldZ - pz;
+        const float distSq = dx * dx + dz * dz;
+        if (distSq < bestDistSq) {
+            bestDistSq = distSq;
+            bestH = lerp(a.heightRatio, b.heightRatio, u) * maxHeight;
+            bestT = (static_cast<float>(i) + u) / static_cast<float>(segCount);
+        }
+    }
+    outDist = std::sqrt(bestDistSq);
+    outTargetH = bestH;
+    outT = bestT;
+}
+
 } // namespace
 
 TerrainGenerator::TerrainGenerator(int gridSize, float worldSize, float maxHeight, uint32_t seed)
     : gridSize_(std::max(16, gridSize)),
-      worldSize_(std::max(32.0f, worldSize)),
+      worldSize_(std::max(64.0f, worldSize)),
       maxHeight_(std::max(10.0f, maxHeight)),
       seed_(seed) {
     initPermutation(seed_);
@@ -119,7 +172,7 @@ float TerrainGenerator::ridgedMultifractal2D(float x, float y, int octaves, floa
         float n = 1.0f - std::fabs(gradNoise2D(x * freq, y * freq));
         n = std::clamp(n, 0.0f, 1.0f);
         n = n * n * weight;
-        weight = std::clamp(n * 1.8f, 0.25f, 1.0f);
+        weight = std::clamp(n * 1.85f, 0.25f, 1.0f);
         sum += n * amp;
         norm += amp;
         freq *= lacunarity;
@@ -128,101 +181,108 @@ float TerrainGenerator::ridgedMultifractal2D(float x, float y, int octaves, floa
     return norm > 0.0f ? (sum / norm) : 0.0f;
 }
 
-TerrainGenerator::TrailSample TerrainGenerator::sampleMainTrail(float worldX, float worldZ) const {
-    float bestDistSq = 1e30f;
-    float bestH = maxHeight_ * 0.35f;
-    float bestT = 0.0f;
-
-    const std::size_t segCount = kTrailControls.size() - 1;
-    for (std::size_t i = 0; i < segCount; ++i) {
-        const auto& a = kTrailControls[i];
-        const auto& b = kTrailControls[i + 1];
-        const float vx = b.x - a.x;
-        const float vz = b.z - a.z;
-        const float lenSq = vx * vx + vz * vz;
-        float u = 0.0f;
-        if (lenSq > 1e-5f) {
-            u = ((worldX - a.x) * vx + (worldZ - a.z) * vz) / lenSq;
-            u = std::clamp(u, 0.0f, 1.0f);
-        }
-        const float px = a.x + vx * u;
-        const float pz = a.z + vz * u;
-        const float dx = worldX - px;
-        const float dz = worldZ - pz;
-        const float distSq = dx * dx + dz * dz;
-        if (distSq < bestDistSq) {
-            bestDistSq = distSq;
-            bestH = lerp(a.heightRatio, b.heightRatio, u) * maxHeight_;
-            bestT = (static_cast<float>(i) + u) / static_cast<float>(segCount);
-        }
-    }
-    return { std::sqrt(bestDistSq), bestH, bestT };
+TerrainGenerator::PathSample TerrainGenerator::sampleCorridor(float worldX, float worldZ) const {
+    PathSample s{};
+    samplePolyline(kCorridorControls, worldX, worldZ, maxHeight_, s.distance, s.targetHeight, s.t);
+    return s;
 }
 
-float TerrainGenerator::computeRawElevation(float worldX, float worldZ, float& outTrailMask) const {
+TerrainGenerator::PathSample TerrainGenerator::sampleTarokoRiver(float worldX, float worldZ) const {
+    PathSample s{};
+    samplePolyline(kRiverControls, worldX, worldZ, maxHeight_, s.distance, s.targetHeight, s.t);
+    return s;
+}
+
+float TerrainGenerator::computeRawElevation(float worldX,
+                                            float worldZ,
+                                            float& outTrailMask,
+                                            float& outRoadMask,
+                                            float& outRiverMask) const {
     const float half = worldSize_ * 0.5f;
-    const float nx = worldX / half; // [-1, 1]
-    const float nz = worldZ / half; // [-1, 1]
+    const float nx = worldX / half;
+    const float nz = worldZ / half;
 
-    // 主峰玉山核心位於 (0, -56)，北偏中；東西兩側深谷下切以承載壯觀雲海
-    const float peakX = 0.0f;
-    const float peakZ = -56.0f;
-    const float dPeak = std::hypot((worldX - peakX) / 96.0f, (worldZ - peakZ) / 115.0f);
-    const float mainMass = std::exp(-dPeak * dPeak * 1.15f);
+    // 1. 台灣中央山脈與百岳四大宏偉山塊包絡
+    // 玉山主峰巨嶺 (0, -205)
+    const float dYushan = std::hypot((worldX - 0.0f) / 145.0f, (worldZ + 205.0f) / 145.0f);
+    const float yushanMass = std::exp(-dYushan * dYushan * 1.05f);
 
-    // 副峰：玉山東峰與北峰遠景稜線
-    const float dEast = std::hypot((worldX - 88.0f) / 68.0f, (worldZ + 68.0f) / 62.0f);
-    const float eastPeak = 0.72f * std::exp(-dEast * dEast * 1.45f);
+    // 玉山東峰與北峰遠景群峰
+    const float dEastPeak = std::hypot((worldX - 185.0f) / 115.0f, (worldZ + 170.0f) / 110.0f);
+    const float eastPeak = 0.78f * std::exp(-dEastPeak * dEastPeak * 1.25f);
 
-    const float dWest = std::hypot((worldX + 94.0f) / 66.0f, (worldZ + 44.0f) / 65.0f);
-    const float westPeak = 0.65f * std::exp(-dWest * dWest * 1.4f);
+    const float dWestPeak = std::hypot((worldX + 195.0f) / 115.0f, (worldZ + 145.0f) / 120.0f);
+    const float westPeak = 0.74f * std::exp(-dWestPeak * dWestPeak * 1.25f);
 
-    // 南側延伸主稜線，支撐登山步道由低海拔緩升至高海拔
-    const float ridgeAxis = std::exp(-std::pow((worldX - std::sin(worldZ * 0.025f) * 14.0f) / 48.0f, 2.0f));
-    const float southSlope = smoothstep(1.05f, -0.35f, nz) * 0.52f * ridgeAxis;
+    // 雪山冷杉黑森林高地 (-28, -95)
+    const float dXueshan = std::hypot((worldX + 30.0f) / 130.0f, (worldZ + 95.0f) / 115.0f);
+    const float xueshanMass = 0.80f * std::exp(-dXueshan * dXueshan * 1.15f);
 
-    // 結合 fBm + Ridged Multifractal 雕刻板岩稜線與碎石坡
-    const float baseFbm = fbm2D(worldX * 0.011f + 3.1f, worldZ * 0.011f - 1.7f, 6, 2.05f, 0.5f);
-    const float ridges = ridgedMultifractal2D(worldX * 0.015f - 2.3f, worldZ * 0.015f + 4.7f, 4, 2.15f, 0.48f);
-    const float detail = fbm2D(worldX * 0.055f, worldZ * 0.055f, 3, 2.1f, 0.45f);
+    // 合歡山稜線主脊 (15, 20)
+    const float dHehuan = std::hypot((worldX - 18.0f) / 125.0f, (worldZ - 15.0f) / 115.0f);
+    const float hehuanMass = 0.68f * std::exp(-dHehuan * dHehuan * 1.15f);
 
-    float envelope = std::max({ mainMass, eastPeak, westPeak, southSlope });
-    // 外緣平滑沉降，讓四周被雲海環繞
+    // 太魯閣鬼斧神工高聳峽谷雙壁（南段東西兩側拔地而起的雄偉山壁）
+    const float tarokoZone = smoothstep(75.0f, 160.0f, worldZ);
+    const float gorgeWallWest = tarokoZone * 0.62f * std::exp(-std::pow((worldX + 95.0f) / 72.0f, 2.0f));
+    const float gorgeWallEast = tarokoZone * 0.64f * std::exp(-std::pow((worldX - 102.0f) / 76.0f, 2.0f));
+
+    // 2. 多八度 fBm + Ridged Multifractal 雕刻峭壁稜線與大理石峽谷岩紋
+    const float baseFbm = fbm2D(worldX * 0.0065f + 3.1f, worldZ * 0.0065f - 1.7f, 6, 2.05f, 0.5f);
+    const float ridges = ridgedMultifractal2D(worldX * 0.0095f - 2.3f, worldZ * 0.0095f + 4.7f, 4, 2.15f, 0.48f);
+    const float detail = fbm2D(worldX * 0.038f, worldZ * 0.038f, 3, 2.1f, 0.45f);
+
+    const float envelope = std::max({
+        yushanMass, eastPeak, westPeak, xueshanMass, hehuanMass, gorgeWallWest, gorgeWallEast
+    });
     const float radial = std::hypot(nx, nz);
-    const float edgeFalloff = 1.0f - smoothstep(0.82f, 1.12f, radial);
+    const float edgeFalloff = 1.0f - smoothstep(0.84f, 1.14f, radial);
 
     float h = maxHeight_ * (
-        0.08f
+        0.07f
         + envelope * (0.58f + 0.34f * ridges + 0.14f * baseFbm)
-        + 0.045f * detail
-    ) * (0.35f + 0.65f * edgeFalloff);
+        + 0.035f * detail
+    ) * (0.38f + 0.62f * edgeFalloff);
 
-    // 雕刻玉山主稜登山步道，確保全程自然可攀登
-    const TrailSample trail = sampleMainTrail(worldX, worldZ);
-    const float trailCore = 1.0f - smoothstep(2.6f, 9.5f, trail.distance);
-    const float trailVisual = 1.0f - smoothstep(1.6f, 4.2f, trail.distance);
-    outTrailMask = trailVisual;
-    h = lerp(h, trail.targetHeight, trailCore * 0.92f);
+    // 3. 雕刻太魯閣立霧溪鬼斧神工深切峽谷（V/U 型河谷）
+    const PathSample river = sampleTarokoRiver(worldX, worldZ);
+    const float riverBed = 1.0f - smoothstep(10.0f, 26.0f, river.distance);
+    const float canyonCut = 1.0f - smoothstep(16.0f, 52.0f, river.distance);
+    outRiverMask = riverBed;
+    h = lerp(h, river.targetHeight, canyonCut * 0.88f);
+    h = lerp(h, river.targetHeight * 0.72f, riverBed * 0.95f);
 
-    // 整平「風口觀雲石台」(10, -4)
-    const float dOverlook = std::hypot(worldX - 10.0f, worldZ + 4.0f);
-    const float overlookFlat = 1.0f - smoothstep(4.5f, 10.5f, dOverlook);
-    h = lerp(h, maxHeight_ * 0.68f, overlookFlat * 0.96f);
-    outTrailMask = std::max(outTrailMask, 1.0f - smoothstep(3.5f, 6.5f, dOverlook));
+    // 4. 雕刻四段式台灣山岳大走廊（前段為寬敞高山柏油公路，後段為雪山黑森林與玉山碎石步道）
+    const PathSample corridor = sampleCorridor(worldX, worldZ);
+    // t <= 0.62 為「太魯閣峽谷車道 -> 合歡山武嶺公路」（寬敞柏油雙線車道）
+    const float isHighwaySection = 1.0f - smoothstep(0.58f, 0.64f, corridor.t);
+    const float roadHalfWidth = lerp(3.4f, 5.4f, isHighwaySection);
+    const float roadShoulder = lerp(11.0f, 15.5f, isHighwaySection);
 
-    // 整平「3,952m 玉山主峰印台」(0, -56)
-    const float dSummit = std::hypot(worldX - 0.0f, worldZ + 56.0f);
-    const float summitFlat = 1.0f - smoothstep(5.5f, 12.5f, dSummit);
+    const float corridorCore = 1.0f - smoothstep(roadHalfWidth, roadShoulder, corridor.distance);
+    h = lerp(h, corridor.targetHeight, corridorCore * 0.94f);
+
+    outRoadMask = isHighwaySection * (1.0f - smoothstep(3.6f, 5.6f, corridor.distance));
+    outTrailMask = (1.0f - isHighwaySection) * (1.0f - smoothstep(2.2f, 4.6f, corridor.distance));
+
+    // 5. 整平「合歡山武嶺 3,275m・觀雲石台」(18, -26)
+    const float dOverlook = std::hypot(worldX - 18.0f, worldZ + 26.0f);
+    const float overlookFlat = 1.0f - smoothstep(6.5f, 14.0f, dOverlook);
+    h = lerp(h, maxHeight_ * 0.66f, overlookFlat * 0.96f);
+    outRoadMask = std::max(outRoadMask, 1.0f - smoothstep(5.0f, 9.0f, dOverlook));
+
+    // 6. 整平「玉山主峰 3,952m・主峰印台」(0, -205)
+    const float dSummit = std::hypot(worldX - 0.0f, worldZ + 205.0f);
+    const float summitFlat = 1.0f - smoothstep(7.0f, 16.0f, dSummit);
     h = lerp(h, maxHeight_ * 0.94f, summitFlat * 0.98f);
-    outTrailMask = std::max(outTrailMask, 1.0f - smoothstep(4.5f, 8.0f, dSummit));
+    outTrailMask = std::max(outTrailMask, 1.0f - smoothstep(5.5f, 9.5f, dSummit));
 
     return std::clamp(h, 1.0f, maxHeight_);
 }
 
 void TerrainGenerator::applyThermalSmoothing() {
-    // 兩次輕量熱力斜率鬆弛，柔化不自然尖刺同時保留中央山脈峭壁稜線
     std::vector<float> next = heights_;
-    const float talus = (worldSize_ / static_cast<float>(gridSize_ - 1)) * 1.15f;
+    const float talus = (worldSize_ / static_cast<float>(gridSize_ - 1)) * 1.25f;
     for (int iter = 0; iter < 2; ++iter) {
         for (int z = 1; z < gridSize_ - 1; ++z) {
             for (int x = 1; x < gridSize_ - 1; ++x) {
@@ -241,7 +301,7 @@ void TerrainGenerator::applyThermalSmoothing() {
                         diffSum += (d > 0.0f ? (d - talus) : (d + talus));
                     }
                 }
-                next[idx] = h - diffSum * 0.14f;
+                next[idx] = h - diffSum * 0.13f;
             }
         }
         heights_.swap(next);
@@ -267,7 +327,6 @@ void TerrainGenerator::buildMeshBuffers() {
         }
     }
 
-    // 中心差分計算法線向量
     for (int z = 0; z < gridSize_; ++z) {
         for (int x = 0; x < gridSize_; ++x) {
             const int xm = std::max(0, x - 1);
@@ -300,7 +359,6 @@ void TerrainGenerator::buildMeshBuffers() {
         }
     }
 
-    // 建構逆時針 (CCW) 三角形索引（與 Three.js 正面朝上一致）
     const std::size_t quadCount = static_cast<std::size_t>(gridSize_ - 1) * static_cast<std::size_t>(gridSize_ - 1);
     indices_.clear();
     indices_.reserve(quadCount * 6);
@@ -326,6 +384,8 @@ void TerrainGenerator::generate() {
     const std::size_t vertCount = static_cast<std::size_t>(gridSize_) * static_cast<std::size_t>(gridSize_);
     heights_.resize(vertCount);
     trailMask_.resize(vertCount);
+    roadMask_.resize(vertCount);
+    riverMask_.resize(vertCount);
 
     const float half = worldSize_ * 0.5f;
     const float step = worldSize_ / static_cast<float>(gridSize_ - 1);
@@ -334,10 +394,14 @@ void TerrainGenerator::generate() {
         for (int x = 0; x < gridSize_; ++x) {
             const float wx = -half + static_cast<float>(x) * step;
             const float wz = -half + static_cast<float>(z) * step;
-            float mask = 0.0f;
+            float tMask = 0.0f;
+            float rMask = 0.0f;
+            float wMask = 0.0f;
             const std::size_t idx = static_cast<std::size_t>(z) * gridSize_ + x;
-            heights_[idx] = computeRawElevation(wx, wz, mask);
-            trailMask_[idx] = mask;
+            heights_[idx] = computeRawElevation(wx, wz, tMask, rMask, wMask);
+            trailMask_[idx] = tMask;
+            roadMask_[idx] = rMask;
+            riverMask_[idx] = wMask;
         }
     }
 
@@ -346,9 +410,8 @@ void TerrainGenerator::generate() {
 }
 
 float TerrainGenerator::getHeightAt(float worldX, float worldZ) const {
-    if (heights_.empty()) {
-        return 0.0f;
-    }
+    if (heights_.empty()) return 0.0f;
+
     const float half = worldSize_ * 0.5f;
     const float step = worldSize_ / static_cast<float>(gridSize_ - 1);
 
@@ -365,7 +428,6 @@ float TerrainGenerator::getHeightAt(float worldX, float worldZ) const {
     const float h01 = heights_[(z0 + 1) * gridSize_ + x0];
     const float h11 = heights_[(z0 + 1) * gridSize_ + x0 + 1];
 
-    // 與 buildMeshBuffers 的三角形切分對角線 (v10 - v01) 完全吻合的重心座標內插
     if (fx + fz <= 1.0f) {
         return h00 + fx * (h10 - h00) + fz * (h01 - h00);
     }
@@ -373,9 +435,7 @@ float TerrainGenerator::getHeightAt(float worldX, float worldZ) const {
 }
 
 float TerrainGenerator::getTrailWeightAt(float worldX, float worldZ) const {
-    if (trailMask_.empty()) {
-        return 0.0f;
-    }
+    if (trailMask_.empty()) return 0.0f;
     const float half = worldSize_ * 0.5f;
     const float step = worldSize_ / static_cast<float>(gridSize_ - 1);
     const int x = std::clamp(static_cast<int>(std::round((worldX + half) / step)), 0, gridSize_ - 1);
@@ -383,19 +443,40 @@ float TerrainGenerator::getTrailWeightAt(float worldX, float worldZ) const {
     return trailMask_[z * gridSize_ + x];
 }
 
+float TerrainGenerator::getRoadWeightAt(float worldX, float worldZ) const {
+    if (roadMask_.empty()) return 0.0f;
+    const float half = worldSize_ * 0.5f;
+    const float step = worldSize_ / static_cast<float>(gridSize_ - 1);
+    const int x = std::clamp(static_cast<int>(std::round((worldX + half) / step)), 0, gridSize_ - 1);
+    const int z = std::clamp(static_cast<int>(std::round((worldZ + half) / step)), 0, gridSize_ - 1);
+    return roadMask_[z * gridSize_ + x];
+}
+
+float TerrainGenerator::getRiverWeightAt(float worldX, float worldZ) const {
+    if (riverMask_.empty()) return 0.0f;
+    const float half = worldSize_ * 0.5f;
+    const float step = worldSize_ / static_cast<float>(gridSize_ - 1);
+    const int x = std::clamp(static_cast<int>(std::round((worldX + half) / step)), 0, gridSize_ - 1);
+    const int z = std::clamp(static_cast<int>(std::round((worldZ + half) / step)), 0, gridSize_ - 1);
+    return riverMask_[z * gridSize_ + x];
+}
+
 std::vector<TrailWaypoint> TerrainGenerator::getWaypoints() const {
     auto makePoint = [this](float x, float z, const char* id) -> TrailWaypoint {
         return TrailWaypoint{ x, getHeightAt(x, z), z, id };
     };
     return {
-        makePoint(  0.0f, 112.0f, "spawn"),
-        makePoint(-16.0f,  82.0f, "hemlock_forest"),
-        makePoint( -8.0f,  48.0f, "cypress_bend"),
-        makePoint( 20.0f,  20.0f, "bamboo_slope"),
-        makePoint( 10.0f,  -4.0f, "overlook_pedestal"),
-        makePoint( -6.0f, -22.0f, "cloud_stairs_start"),
-        makePoint(-12.0f, -40.0f, "scree_switchback"),
-        makePoint(  0.0f, -56.0f, "summit_pedestal"),
+        makePoint( 22.0f,  265.0f, "spawn"),
+        makePoint( 18.0f,  208.0f, "taroko_gorge"),
+        makePoint(-12.0f,  156.0f, "liwu_river_bend"),
+        makePoint(-44.0f,  106.0f, "hehuan_highway_entry"),
+        makePoint( 10.0f,   58.0f, "hehuan_cloud_curve"),
+        makePoint( 46.0f,   12.0f, "hehuan_bamboo_ridge"),
+        makePoint( 18.0f,  -26.0f, "overlook_pedestal"),
+        makePoint(-20.0f,  -72.0f, "xueshan_black_forest"),
+        makePoint(-34.0f, -124.0f, "cloud_stairs_start"),
+        makePoint(-12.0f, -166.0f, "scree_switchback"),
+        makePoint(  0.0f, -205.0f, "summit_pedestal"),
     };
 }
 
@@ -414,6 +495,14 @@ emscripten::val TerrainGenerator::getIndicesView() {
 
 emscripten::val TerrainGenerator::getTrailMaskView() {
     return emscripten::val(emscripten::typed_memory_view(trailMask_.size(), trailMask_.data()));
+}
+
+emscripten::val TerrainGenerator::getRoadMaskView() {
+    return emscripten::val(emscripten::typed_memory_view(roadMask_.size(), roadMask_.data()));
+}
+
+emscripten::val TerrainGenerator::getRiverMaskView() {
+    return emscripten::val(emscripten::typed_memory_view(riverMask_.size(), riverMask_.data()));
 }
 #endif
 

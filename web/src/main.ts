@@ -6,6 +6,7 @@ import './style.css';
 import { DEFAULT_TERRAIN_CONFIG, WasmBridge } from './core/WasmBridge.ts';
 import { GameState } from './core/GameState.ts';
 import { MountainMesh } from './world/MountainMesh.ts';
+import { RiverStream } from './world/RiverStream.ts';
 import { AlpineFlora } from './world/AlpineFlora.ts';
 import { SeaOfClouds } from './world/SeaOfClouds.ts';
 import { Atmosphere } from './world/Atmosphere.ts';
@@ -22,12 +23,11 @@ async function bootstrap(): Promise<void> {
     throw new Error('找不到 #scene-canvas 或 #hud-root 容器。');
   }
 
-  // 1. 初始化 C++20 WebAssembly 核心與玉山 27 組生態資料表
+  // 1. 初始化 C++20 WebAssembly 核心與台灣百岳 27 組生態資料表
   const wasm = new WasmBridge();
   await wasm.init();
   const terrainBuffers = wasm.initTerrain(DEFAULT_TERRAIN_CONFIG);
 
-  // SDD Milestone 1 驗證：確認瀏覽器可呼叫 C++ evaluateSequence(["ㄩˋ", "ㄕㄢ"]) 並回傳 "玉山"
   const smokeCheck = wasm.evaluateSequence(['ㄩˋ', 'ㄕㄢ']);
   console.info(
     '[山靈印 Wasm Core Ready]',
@@ -35,7 +35,7 @@ async function bootstrap(): Promise<void> {
     `entries=${wasm.getRegisteredEntryCount()}`,
   );
 
-  // 2. 建立 Three.js 渲染器、場景與後處理輝光管線
+  // 2. 建立 Three.js 渲染器、場景與遠景攝影機（配合 680m 四段山岳走廊大尺度）
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
@@ -43,31 +43,35 @@ async function bootstrap(): Promise<void> {
   renderer.toneMappingExposure = 1.08;
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.2, 1200);
+  const camera = new THREE.PerspectiveCamera(64, window.innerWidth / window.innerHeight, 0.25, 2200);
 
   let bloomEnabled = true;
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
   const bloomPass = new UnrealBloomPass(
     new THREE.Vector2(window.innerWidth, window.innerHeight),
-    0.42,
+    0.38,
     0.65,
-    0.72,
+    0.74,
   );
   composer.addPass(bloomPass);
 
-  // 3. 建構玉山百岳地形、海拔垂直立體植物林相、GLSL 動態雲海與天空大氣
+  // 3. 建構太魯閣立霧溪峽谷、合歡山台14甲公路、雪山黑森林與玉山主峰
   const getHeightAt = (x: number, z: number) => wasm.getHeightAt(x, z);
-  const getTrailWeightAt = (x: number, z: number) => wasm.getTrailWeightAt(x, z);
+  const getExclusionWeightAt = (x: number, z: number) =>
+    Math.max(wasm.getTrailWeightAt(x, z), wasm.getRoadWeightAt(x, z), wasm.getRiverWeightAt(x, z));
 
   const mountain = new MountainMesh(terrainBuffers, getHeightAt);
   scene.add(mountain.group);
+
+  const river = new RiverStream(terrainBuffers.maxHeight);
+  scene.add(river.group);
 
   const flora = new AlpineFlora(
     terrainBuffers.worldSize,
     terrainBuffers.maxHeight,
     getHeightAt,
-    getTrailWeightAt,
+    getExclusionWeightAt,
   );
   scene.add(flora.group);
 
@@ -75,11 +79,13 @@ async function bootstrap(): Promise<void> {
   scene.add(clouds.mesh);
 
   const summitWp = terrainBuffers.waypoints.find((w) => w.id === 'summit_pedestal');
-  const summitPos = new THREE.Vector3(summitWp?.x ?? 0, summitWp?.y ?? 82, summitWp?.z ?? -56);
+  const summitPos = new THREE.Vector3(summitWp?.x ?? 0, summitWp?.y ?? 139, summitWp?.z ?? -205);
   const atmosphere = new Atmosphere(scene, summitPos);
+  // 配合 680m 大走廊尺度微調霧氣密度，確保太魯閣與合歡山壯闊視野清晰遼闊
+  atmosphere.fog.density = 0.0036;
   scene.add(atmosphere.group);
 
-  // 4. 載入 3D 立體注音石印與雙共鳴石台（觀雲石台 + 3,952m 主峰印台）
+  // 4. 載入 3D 立體注音石印與雙共鳴石台（武嶺觀雲石台 + 3,952m 玉山主峰印台）
   const runeManager = new BopomofoRuneManager();
   await runeManager.loadAndSpawn(getHeightAt, './fonts/BopomofoSubset.json');
   scene.add(runeManager.group);
@@ -87,14 +93,15 @@ async function bootstrap(): Promise<void> {
   const pedestalManager = new SealPedestalManager(getHeightAt);
   scene.add(pedestalManager.group);
 
-  // 5. 初始化模擬狀態機、程序化山林音效與登山控制器
+  // 5. 初始化模擬狀態機、程序化山林音效與雙模式控制器
   const gameState = new GameState();
   const synth = new NatureSynth();
 
   const spawnWp = terrainBuffers.waypoints.find((w) => w.id === 'spawn');
-  const spawnPos = new THREE.Vector3(spawnWp?.x ?? 0, spawnWp?.y ?? 29, spawnWp?.z ?? 112);
+  const spawnPos = new THREE.Vector3(spawnWp?.x ?? 22, spawnWp?.y ?? 24, spawnWp?.z ?? 265);
 
   let currentInteractAction: (() => void) | null = null;
+  let overlayRef: LoreOverlay | null = null;
 
   const player = new PlayerController({
     camera,
@@ -107,22 +114,18 @@ async function bootstrap(): Promise<void> {
     },
     onMistBarrierHit: () => {
       synth.playInvalidTone();
-      gameState.applyResonanceResult({
-        isValidSyllable: true,
-        isResonanceTriggered: false,
-        isSpellTriggered: false,
-        matchedWord: '',
-        actionCode: '',
-        loreText: '',
-      });
-      // 溫和提示先於風口觀雲石台拼出「雲海」
       const toast = document.querySelector('#hud-toast');
       if (toast) {
-        toast.textContent = '前方風口雲霧濃密、石階未顯——請先於右側「觀雲石台」拼出「雲海 (ㄩㄣˊ ㄏㄞˇ)」撥雲見路！';
+        toast.textContent =
+          '前方玉山風口雲霧濃密、石階未顯——請先於合歡山武嶺「觀雲石台」拼出「雲海 (ㄩㄣˊ ㄏㄞˇ)」撥雲見路！';
       }
     },
+    onModeChanged: (travel, cam) => {
+      overlayRef?.syncModeButtons(travel, cam);
+    },
   });
-  player.setInputEnabled(false); // 初始歡迎卡片顯示時暫停移動
+  scene.add(player.avatar.group);
+  player.setInputEnabled(false);
 
   const handleResonateAttempt = () => {
     const snap = gameState.getSnapshot();
@@ -156,6 +159,8 @@ async function bootstrap(): Promise<void> {
       bloomEnabled = !bloomEnabled;
       return bloomEnabled;
     },
+    onToggleTravelMode: () => player.toggleTravelMode(),
+    onToggleCameraMode: () => player.toggleCameraMode(),
     onInteractClick: () => {
       if (currentInteractAction) currentInteractAction();
     },
@@ -163,8 +168,8 @@ async function bootstrap(): Promise<void> {
     onTouchLook: (dx, dy) => player.applyLookDelta(dx, dy),
     onTouchJump: () => player.triggerJump(),
   });
+  overlayRef = overlay;
 
-  // 訂閱狀態機，驅動 3D 景致與輸入邊界同步
   gameState.subscribe((snap) => {
     const startBanner = document.querySelector<HTMLElement>('#start-banner');
     const started = startBanner ? startBanner.style.display === 'none' : true;
@@ -176,6 +181,7 @@ async function bootstrap(): Promise<void> {
     player.setFogCleared(snap.effects.fogCleared);
 
     clouds.setSunriseSummoned(snap.effects.sunriseSummoned);
+    river.setSunriseSummoned(snap.effects.sunriseSummoned);
     atmosphere.setSunriseSummoned(snap.effects.sunriseSummoned);
 
     atmosphere.setJadePeakAwakened(snap.effects.jadePeakAwakened);
@@ -184,7 +190,6 @@ async function bootstrap(): Promise<void> {
     }
   });
 
-  // 全域快捷鍵：Tab 開關百岳圖鑑、Esc 返回山林、M 靜音、B 切換輝光
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Tab') {
       e.preventDefault();
@@ -210,7 +215,6 @@ async function bootstrap(): Promise<void> {
     }
   });
 
-  // 視窗 Resize 與 WebGL Context Loss 防護
   window.addEventListener('resize', () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -224,12 +228,13 @@ async function bootstrap(): Promise<void> {
     e.preventDefault();
   });
 
-  // 暴露除錯與冒煙觀測鉤子（供測試與開發檢視）
   (window as unknown as Record<string, unknown>).__SPIRITS_DEBUG__ = {
     evaluateSequence: (tokens: string[]) => wasm.evaluateSequence(tokens),
     getState: () => gameState.getSnapshot(),
     getRegisteredEntryCount: () => wasm.getRegisteredEntryCount(),
     getRuneCount: () => runeManager.getTotalCount(),
+    getTravelMode: () => player.getTravelMode(),
+    getCameraMode: () => player.getCameraMode(),
   };
 
   // 6. 主渲染迴圈 (60 FPS)
@@ -241,21 +246,26 @@ async function bootstrap(): Promise<void> {
 
     player.update(dt, elapsed);
     mountain.update(dt, elapsed);
+    river.update(dt, elapsed);
     flora.update(dt, elapsed);
     clouds.update(dt, elapsed);
     atmosphere.update(dt, elapsed);
+    // 維持大走廊壯闊視野霧氣範圍（未清霧 0.0036 -> 清霧後 0.0014）
+    atmosphere.fog.density = Math.min(atmosphere.fog.density, gameState.getSnapshot().effects.fogCleared ? 0.0014 : 0.0036);
     runeManager.update(dt, elapsed);
     pedestalManager.update(dt, elapsed);
 
     const altMeters = wasm.worldYToAltitudeMeters(player.position.y);
-    overlay.updateAltitude(altMeters);
+    const region = wasm.getCorridorRegionName(player.position.z);
+    const speedMs = player.getCurrentSpeed();
+    overlay.updateAltitude(altMeters, region, speedMs * 2.2);
 
-    const altRatio = THREE.MathUtils.clamp((altMeters - 2200) / (3952 - 2200), 0, 1);
-    synth.update(elapsed, altRatio);
+    const altRatio = THREE.MathUtils.clamp((altMeters - 600) / (3952 - 600), 0, 1);
+    const riverProx = player.position.z > 80 ? THREE.MathUtils.clamp((player.position.z - 80) / 170, 0, 1) : 0;
+    synth.update(elapsed, altRatio, riverProx, player.getTravelMode() === 'motorcycle', speedMs);
 
-    // 偵測玩家身邊最近可互動之石印或共鳴石台
     if (gameState.getSnapshot().phase === 'EXPLORING') {
-      const nearRune = runeManager.findNearestUncollected(player.position, 4.8);
+      const nearRune = runeManager.findNearestUncollected(player.position, 6.2);
       if (nearRune) {
         overlay.setInteractPrompt(`[E] 拾取注音石印「${nearRune.spec.symbol}」`);
         currentInteractAction = () => {
@@ -265,7 +275,7 @@ async function bootstrap(): Promise<void> {
           }
         };
       } else {
-        const nearPedestal = pedestalManager.findNearbyPedestal(player.position, 6.8);
+        const nearPedestal = pedestalManager.findNearbyPedestal(player.position, 8.5);
         if (nearPedestal) {
           overlay.setInteractPrompt(`[E] 開啟「${nearPedestal.title}」`);
           currentInteractAction = () => {

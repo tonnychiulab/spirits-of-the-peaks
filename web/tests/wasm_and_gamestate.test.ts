@@ -18,11 +18,11 @@ describe('Spirits of the Peaks — C++20 Wasm Core & Taiwan Ecology Integration'
     bridge.dispose();
   });
 
-  it('generates valid Yushan terrain buffers with zero NaNs and monotonic trail elevation', () => {
+  it('generates valid 680m Taiwan Mountain Corridor terrain buffers with zero NaNs and monotonic elevation', () => {
     const buffers = bridge.initTerrain({
       gridSize: 97,
-      worldSize: 320,
-      maxHeight: 88,
+      worldSize: 680,
+      maxHeight: 148,
       seed: 3952,
     });
 
@@ -30,18 +30,26 @@ describe('Spirits of the Peaks — C++20 Wasm Core & Taiwan Ecology Integration'
     expect(buffers.normals.length).toBe(97 * 97 * 3);
     expect(buffers.indices.length).toBe(96 * 96 * 6);
     expect(buffers.trailMask.length).toBe(97 * 97);
+    expect(buffers.roadMask.length).toBe(97 * 97);
+    expect(buffers.riverMask.length).toBe(97 * 97);
 
     for (let i = 0; i < 300; i += 1) {
       expect(Number.isFinite(buffers.vertices[i])).toBe(true);
       expect(Number.isFinite(buffers.normals[i])).toBe(true);
     }
 
-    const hSpawn = bridge.getHeightAt(0, 112);
-    const hOverlook = bridge.getHeightAt(10, -4);
-    const hSummit = bridge.getHeightAt(0, -56);
-    expect(hSummit).toBeGreaterThan(hOverlook);
-    expect(hOverlook).toBeGreaterThan(hSpawn);
+    const hSpawn = bridge.getHeightAt(22, 265);
+    const hWuling = bridge.getHeightAt(18, -26);
+    const hSummit = bridge.getHeightAt(0, -205);
+    expect(hSummit).toBeGreaterThan(hWuling);
+    expect(hWuling).toBeGreaterThan(hSpawn);
     expect(bridge.worldYToAltitudeMeters(hSummit)).toBeGreaterThanOrEqual(3900);
+    expect(bridge.getRoadWeightAt(10, 58)).toBeGreaterThan(0.5);
+    expect(bridge.getRiverWeightAt(-24, 240)).toBeGreaterThan(0.5);
+    expect(bridge.getCorridorRegionName(240)).toContain('太魯閣');
+    expect(bridge.getCorridorRegionName(20)).toContain('合歡山');
+    expect(bridge.getCorridorRegionName(-80)).toContain('雪山');
+    expect(bridge.getCorridorRegionName(-200)).toContain('玉山');
   });
 
   it('satisfies Milestone 1 check: evaluates ["ㄩˋ", "ㄕㄢ"] and single-symbol ["ㄩ", "ˋ", "ㄕ", "ㄢ"]', () => {

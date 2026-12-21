@@ -17,6 +17,8 @@ export interface LoreOverlayCallbacks {
   onResonateAttempt: () => void;
   onToggleMute: () => boolean;
   onToggleBloom: () => boolean;
+  onToggleTravelMode: () => 'motorcycle' | 'walking';
+  onToggleCameraMode: () => 'third_person' | 'first_person';
   onInteractClick: () => void;
   onTouchMove: (forward: number, right: number) => void;
   onTouchLook: (dx: number, dy: number) => void;
@@ -34,12 +36,15 @@ export class LoreOverlay {
   private readonly callbacks: LoreOverlayCallbacks;
 
   private altitudeEl!: HTMLElement;
+  private regionEl!: HTMLElement;
   private objectiveEl!: HTMLElement;
   private promptEl!: HTMLButtonElement;
   private toastEl!: HTMLElement;
   private compassEl!: HTMLElement;
   private muteBtn!: HTMLButtonElement;
   private bloomBtn!: HTMLButtonElement;
+  private travelBtn!: HTMLButtonElement;
+  private camBtn!: HTMLButtonElement;
   private startBanner!: HTMLElement;
   private pedestalModal!: HTMLElement;
   private codexModal!: HTMLElement;
@@ -67,10 +72,13 @@ export class LoreOverlay {
       <div class="hud-top-left">
         <div class="hud-title-row">
           <span class="hud-title">山靈印：百岳注音錄</span>
-          <span class="hud-altitude" id="hud-altitude">海拔 2,650m</span>
+          <span class="hud-altitude" id="hud-altitude">海拔 850m</span>
         </div>
+        <div class="hud-objective" id="hud-region" style="color:#7dd3fc;font-weight:600;margin-top:3px;">太魯閣・立霧溪峽谷車道</div>
         <div class="hud-objective" id="hud-objective"></div>
         <div class="hud-actions">
+          <button class="hud-chip-btn" id="btn-travel" type="button">[R] 騎車中</button>
+          <button class="hud-chip-btn" id="btn-cam" type="button">[V] 第三人稱</button>
           <button class="hud-chip-btn" id="btn-codex" type="button">[Tab] 百岳圖鑑</button>
           <button class="hud-chip-btn" id="btn-mute" type="button">[M] 音效：開</button>
           <button class="hud-chip-btn" id="btn-bloom" type="button">[B] 輝光：開</button>
@@ -91,6 +99,7 @@ export class LoreOverlay {
         </div>
         <div class="touch-look-zone" id="touch-look"></div>
         <div class="touch-action-stack">
+          <button class="touch-btn" id="touch-travel" type="button">騎/步</button>
           <button class="touch-btn" id="touch-interact" type="button">互動</button>
           <button class="touch-btn" id="touch-jump" type="button">跳躍</button>
         </div>
@@ -102,31 +111,44 @@ export class LoreOverlay {
       <div class="start-banner" id="start-banner">
         <div class="start-card">
           <h1>山靈印：百岳注音錄</h1>
-          <div class="en-sub">Spirits of the Peaks · Yushan 3,952m</div>
+          <div class="en-sub">Spirits of the Peaks · 太魯閣 × 合歡山 × 雪山 × 玉山</div>
           <p>
-            踏上台灣玉山主稜步道，穿梭鐵杉霧林、玉山箭竹坡與板岩碎石山徑，
-            拾取發光的立體注音石印。於風口「觀雲石台」與 3,952m「主峰印台」
-            排列注音、達成自然共鳴，見證雲海散開、中央山脈晨曦與台灣百岳動植物之美。
+            從鬼斧神工的太魯閣立霧溪峽谷啟程，騎乘山林檔車盤上合歡山台 14 甲武嶺稜線俯瞰雲海，
+            穿過雪山冷杉黑森林，最後登頂 3,952m 玉山主峰。沿途拾取發光的立體注音石印，
+            於共鳴石台拼出台灣百岳地景與 27 種高山動植物自然圖鑑。
           </p>
           <div class="start-controls-hint">
-            桌機：點擊畫面鎖定視角 · WASD 移動 · Shift 加速 · Space 跳躍 · E 互動 · Tab 圖鑑<br />
-            手機 / 平板：左側搖桿移動 · 右側滑動視角 · 右下角按鈕跳躍與互動
+            桌機：WASD 駕駛／移動 · Shift 加速 · R 切換騎車／徒步 · V 切換第三／第一人稱 · E 互動 · Tab 圖鑑<br />
+            手機 / 平板：左側搖桿駕駛／移動 · 右側滑動視角 · 右下角切換騎步、跳躍與互動
           </div>
-          <button class="btn-primary" id="btn-start-journey" type="button">啟程登玉山</button>
+          <button class="btn-primary" id="btn-start-journey" type="button">啟程巡山</button>
         </div>
       </div>
     `;
 
     this.altitudeEl = this.root.querySelector('#hud-altitude')!;
+    this.regionEl = this.root.querySelector('#hud-region')!;
     this.objectiveEl = this.root.querySelector('#hud-objective')!;
     this.promptEl = this.root.querySelector('#hud-interact-prompt')!;
     this.toastEl = this.root.querySelector('#hud-toast')!;
     this.compassEl = this.root.querySelector('#hud-compass')!;
     this.muteBtn = this.root.querySelector('#btn-mute')!;
     this.bloomBtn = this.root.querySelector('#btn-bloom')!;
+    this.travelBtn = this.root.querySelector('#btn-travel')!;
+    this.camBtn = this.root.querySelector('#btn-cam')!;
     this.startBanner = this.root.querySelector('#start-banner')!;
     this.pedestalModal = this.root.querySelector('#pedestal-modal')!;
     this.codexModal = this.root.querySelector('#codex-modal')!;
+
+    this.travelBtn.addEventListener('click', () => {
+      const m = this.callbacks.onToggleTravelMode();
+      this.syncModeButtons(m, undefined);
+    });
+
+    this.camBtn.addEventListener('click', () => {
+      const c = this.callbacks.onToggleCameraMode();
+      this.syncModeButtons(undefined, c);
+    });
 
     this.root.querySelector('#btn-start-journey')!.addEventListener('click', () => {
       this.startBanner.style.display = 'none';
@@ -245,10 +267,30 @@ export class LoreOverlay {
 
     interactBtn.addEventListener('click', () => this.callbacks.onInteractClick());
     jumpBtn.addEventListener('click', () => this.callbacks.onTouchJump());
+    const travelTouchBtn = this.root.querySelector('#touch-travel') as HTMLButtonElement | null;
+    if (travelTouchBtn) {
+      travelTouchBtn.addEventListener('click', () => {
+        const m = this.callbacks.onToggleTravelMode();
+        this.syncModeButtons(m, undefined);
+      });
+    }
   }
 
-  updateAltitude(meters: number): void {
-    this.altitudeEl.textContent = `海拔 ${meters.toLocaleString()}m`;
+  syncModeButtons(travel?: 'motorcycle' | 'walking', cam?: 'third_person' | 'first_person'): void {
+    if (travel) {
+      this.travelBtn.textContent = travel === 'motorcycle' ? '[R] 騎車中' : '[R] 徒步中';
+    }
+    if (cam) {
+      this.camBtn.textContent = cam === 'third_person' ? '[V] 第三人稱' : '[V] 第一人稱';
+    }
+  }
+
+  updateAltitude(meters: number, regionName?: string, speedKmh?: number): void {
+    const speedPart = speedKmh && speedKmh > 1 ? ` · ${Math.round(speedKmh)} km/h` : '';
+    this.altitudeEl.textContent = `海拔 ${meters.toLocaleString()}m${speedPart}`;
+    if (regionName) {
+      this.regionEl.textContent = regionName;
+    }
   }
 
   setInteractPrompt(text: string | null): void {

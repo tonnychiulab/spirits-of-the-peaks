@@ -12,14 +12,16 @@ namespace {
 
 void testTerrainGenerator() {
     constexpr int kGrid = 129;
-    constexpr float kWorld = 320.0f;
-    constexpr float kMaxH = 88.0f;
+    constexpr float kWorld = 680.0f;
+    constexpr float kMaxH = 148.0f;
     TerrainGenerator gen(kGrid, kWorld, kMaxH, 3952u);
     gen.generate();
 
     assert(gen.vertices().size() == static_cast<std::size_t>(kGrid * kGrid * 3));
     assert(gen.normals().size() == static_cast<std::size_t>(kGrid * kGrid * 3));
     assert(gen.indices().size() == static_cast<std::size_t>((kGrid - 1) * (kGrid - 1) * 6));
+    assert(gen.roadMask().size() == static_cast<std::size_t>(kGrid * kGrid));
+    assert(gen.riverMask().size() == static_cast<std::size_t>(kGrid * kGrid));
 
     // 驗證所有法線皆為合法單位向量且無 NaN
     for (std::size_t i = 0; i < gen.normals().size(); i += 3) {
@@ -31,13 +33,21 @@ void testTerrainGenerator() {
         assert(ny > 0.0f);
     }
 
-    // 驗證關鍵地標高度：主峰 > 風口觀雲石台 > 登山口出生點
-    const float hSpawn = gen.getHeightAt(0.0f, 112.0f);
-    const float hOverlook = gen.getHeightAt(10.0f, -4.0f);
-    const float hSummit = gen.getHeightAt(0.0f, -56.0f);
-    assert(hSummit > hOverlook);
-    assert(hOverlook > hSpawn);
+    // 驗證四段式台灣山岳大走廊高度單調上升：玉山主峰 > 雪山黑森林 > 合歡山武嶺 > 太魯閣起點 > 立霧溪河床
+    const float hRiver = gen.getHeightAt(-24.0f, 240.0f);
+    const float hSpawn = gen.getHeightAt(22.0f, 265.0f);
+    const float hWuling = gen.getHeightAt(18.0f, -26.0f);
+    const float hXueshan = gen.getHeightAt(-20.0f, -72.0f);
+    const float hSummit = gen.getHeightAt(0.0f, -205.0f);
+    assert(hSpawn > hRiver);
+    assert(hWuling > hSpawn);
+    assert(hXueshan > hWuling);
+    assert(hSummit > hXueshan);
     assert(hSummit > kMaxH * 0.85f);
+
+    // 驗證合歡山公路遮罩與太魯閣溪流遮罩生效
+    assert(gen.getRoadWeightAt(10.0f, 58.0f) > 0.5f);
+    assert(gen.getRiverWeightAt(-24.0f, 240.0f) > 0.5f);
 
     // 驗證越界座標安全夾制且無 NaN
     const float hOut = gen.getHeightAt(9999.0f, -9999.0f);
@@ -45,12 +55,14 @@ void testTerrainGenerator() {
 
     // 驗證 waypoints
     const auto waypoints = gen.getWaypoints();
-    assert(waypoints.size() == 8);
+    assert(waypoints.size() == 11);
     assert(waypoints.front().id == "spawn");
     assert(waypoints.back().id == "summit_pedestal");
 
-    std::cout << "[PASS] TerrainGenerator (spawn=" << hSpawn
-              << ", overlook=" << hOverlook
+    std::cout << "[PASS] TerrainGenerator Corridor (river=" << hRiver
+              << ", spawn=" << hSpawn
+              << ", wuling=" << hWuling
+              << ", xueshan=" << hXueshan
               << ", summit=" << hSummit << ")\n";
 }
 

@@ -1,9 +1,9 @@
 /**
- * 純原生 Web Audio API 程序化台灣高山自然音效引擎（零外部音檔依賴）：
+ * 純原生 Web Audio API 程序化台灣高山自然音效引擎（零外部音檔）：
  * - 隨海拔高度動態變化的高山風聲（帶通濾波噪訊）
- * - 台灣五色鳥標誌性木魚聲（「嘓、嘓、嘓」低頻脈衝）
- * - 高山飛羽清脆鳥鳴（帝雉 / 金翼白眉）
- * - 山澗兩棲蛙鳴（莫氏樹蛙清亮合聲 / 斯文豪氏赤蛙鳥鳴般「啾！」）
+ * - 太魯閣立霧溪雄偉奔騰溪流聲（隨距離峽谷河床動態衰減）
+ * - 復古山林檔車溫潤低頻單缸引擎聲（僅於騎車模式啟動，隨車速變化音調）
+ * - 台灣五色鳥木魚聲、高山飛羽清脆鳥鳴、山澗莫氏樹蛙/斯文豪氏赤蛙蛙鳴
  * - 拾取石印與凝印共鳴的溫潤五聲（宮商角徵羽）鐘磬泛音
  */
 export class NatureSynth {
@@ -11,6 +11,9 @@ export class NatureSynth {
   private masterGain: GainNode | null = null;
   private windFilter: BiquadFilterNode | null = null;
   private windGain: GainNode | null = null;
+  private riverGain: GainNode | null = null;
+  private engineOsc: OscillatorNode | null = null;
+  private engineGain: GainNode | null = null;
   private muted = false;
   private started = false;
   private nextAmbientCallAt = 3.5;
@@ -22,7 +25,9 @@ export class NatureSynth {
       }
       return;
     }
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
 
     this.ctx = new AudioCtx();
@@ -30,17 +35,17 @@ export class NatureSynth {
     this.masterGain.gain.value = this.muted ? 0 : 0.72;
     this.masterGain.connect(this.ctx.destination);
 
-    this.setupMountainWind();
+    this.setupMountainWindAndRiver();
+    this.setupMotorcycleEngine();
     this.started = true;
   }
 
-  private setupMountainWind(): void {
+  private setupMountainWindAndRiver(): void {
     if (!this.ctx || !this.masterGain) return;
 
     const sampleRate = this.ctx.sampleRate;
     const buffer = this.ctx.createBuffer(1, sampleRate * 4, sampleRate);
     const data = buffer.getChannelData(0);
-    // 簡易粉紅噪訊平滑濾波，營造柔和山風底噪
     let b0 = 0;
     let b1 = 0;
     let b2 = 0;
@@ -52,9 +57,10 @@ export class NatureSynth {
       data[i] = (b0 + b1 + b2 + white * 0.015) * 0.7;
     }
 
-    const noiseSrc = this.ctx.createBufferSource();
-    noiseSrc.buffer = buffer;
-    noiseSrc.loop = true;
+    // 1. 高山風聲
+    const windSrc = this.ctx.createBufferSource();
+    windSrc.buffer = buffer;
+    windSrc.loop = true;
 
     this.windFilter = this.ctx.createBiquadFilter();
     this.windFilter.type = 'bandpass';
@@ -64,10 +70,46 @@ export class NatureSynth {
     this.windGain = this.ctx.createGain();
     this.windGain.gain.value = 0.14;
 
-    noiseSrc.connect(this.windFilter);
+    windSrc.connect(this.windFilter);
     this.windFilter.connect(this.windGain);
     this.windGain.connect(this.masterGain);
-    noiseSrc.start();
+    windSrc.start();
+
+    // 2. 太魯閣立霧溪奔騰溪流聲（低通濾波營造雄偉水瀑共振）
+    const riverSrc = this.ctx.createBufferSource();
+    riverSrc.buffer = buffer;
+    riverSrc.loop = true;
+
+    const riverFilter = this.ctx.createBiquadFilter();
+    riverFilter.type = 'lowpass';
+    riverFilter.frequency.value = 780;
+
+    this.riverGain = this.ctx.createGain();
+    this.riverGain.gain.value = 0.0;
+
+    riverSrc.connect(riverFilter);
+    riverFilter.connect(this.riverGain);
+    this.riverGain.connect(this.masterGain);
+    riverSrc.start();
+  }
+
+  private setupMotorcycleEngine(): void {
+    if (!this.ctx || !this.masterGain) return;
+    this.engineOsc = this.ctx.createOscillator();
+    this.engineOsc.type = 'sawtooth';
+    this.engineOsc.frequency.value = 54;
+
+    const engineFilter = this.ctx.createBiquadFilter();
+    engineFilter.type = 'lowpass';
+    engineFilter.frequency.value = 175;
+
+    this.engineGain = this.ctx.createGain();
+    this.engineGain.gain.value = 0.0;
+
+    this.engineOsc.connect(engineFilter);
+    engineFilter.connect(this.engineGain);
+    this.engineGain.connect(this.masterGain);
+    this.engineOsc.start();
   }
 
   setMuted(muted: boolean): void {
@@ -81,24 +123,53 @@ export class NatureSynth {
     return this.muted;
   }
 
-  /** 依海拔高度 (0~1) 動態調變山風呼嘯頻率與音量，並於林帶間偶發觸發五色鳥/鳥鳴/蛙鳴 */
-  update(elapsed: number, altitudeRatio: number): void {
+  /**
+   * 依海拔高度、立霧溪靠近程度與騎車速度動態混音高山風聲、溪水聲與復古檔車引擎聲。
+   */
+  update(
+    elapsed: number,
+    altitudeRatio: number,
+    riverProximity = 0,
+    isMotorcycle = false,
+    speed = 0,
+  ): void {
     if (!this.started || !this.ctx || !this.windFilter || !this.windGain || this.muted) return;
 
     const now = this.ctx.currentTime;
     const gust = Math.sin(elapsed * 0.42) * 0.5 + 0.5;
-    const freq = 240 + altitudeRatio * 540 + gust * 180;
-    const vol = 0.08 + altitudeRatio * 0.18 + gust * 0.05;
-    this.windFilter.frequency.setTargetAtTime(freq, now, 0.25);
-    this.windGain.gain.setTargetAtTime(vol, now, 0.25);
+    const speedBoost = isMotorcycle ? Math.min(1, speed / 35) : 0;
+
+    // 高山風聲隨海拔與騎乘迎風速度動態放大
+    const freq = 230 + altitudeRatio * 520 + speedBoost * 280 + gust * 160;
+    const vol = 0.07 + altitudeRatio * 0.16 + speedBoost * 0.1 + gust * 0.04;
+    this.windFilter.frequency.setTargetAtTime(freq, now, 0.2);
+    this.windGain.gain.setTargetAtTime(vol, now, 0.2);
+
+    // 太魯閣立霧溪奔騰水聲
+    if (this.riverGain) {
+      const targetRiverVol = Math.max(0, Math.min(1, riverProximity)) * 0.22;
+      this.riverGain.gain.setTargetAtTime(targetRiverVol, now, 0.25);
+    }
+
+    // 復古山林檔車溫潤低頻引擎聲
+    if (this.engineOsc && this.engineGain) {
+      if (isMotorcycle) {
+        const rpmFreq = 48 + Math.min(44, speed) * 2.05;
+        const rpmGain = 0.032 + Math.min(1, speed / 32) * 0.045;
+        this.engineOsc.frequency.setTargetAtTime(rpmFreq, now, 0.12);
+        this.engineGain.gain.setTargetAtTime(rpmGain, now, 0.12);
+      } else {
+        this.engineGain.gain.setTargetAtTime(0.0, now, 0.12);
+      }
+    }
 
     if (elapsed >= this.nextAmbientCallAt) {
       this.nextAmbientCallAt = elapsed + 6.5 + Math.random() * 7.5;
-      if (altitudeRatio < 0.52) {
+      if (riverProximity > 0.25 || altitudeRatio < 0.45) {
         if (Math.random() < 0.55) {
-          this.playBarbetCall();
-        } else {
           this.playMountainFrogCall();
+        } else {
+          this.playBarbetCall();
         }
       } else if (altitudeRatio < 0.85) {
         this.playAlpineBirdCall();
@@ -106,12 +177,10 @@ export class NatureSynth {
     }
   }
 
-  /** 台灣五色鳥木魚聲：「嘓、嘓、嘓、嘓」 */
   playBarbetCall(): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
     const baseTime = this.ctx.currentTime + 0.05;
-    const notes = 5;
-    for (let i = 0; i < notes; i += 1) {
+    for (let i = 0; i < 5; i += 1) {
       const t = baseTime + i * 0.17;
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
@@ -130,7 +199,6 @@ export class NatureSynth {
     }
   }
 
-  /** 玉山高山飛羽清脆鳴唱（金翼白眉 / 帝雉） */
   playAlpineBirdCall(): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
     const baseTime = this.ctx.currentTime + 0.05;
@@ -155,7 +223,6 @@ export class NatureSynth {
     });
   }
 
-  /** 山澗兩棲蛙鳴（斯文豪氏赤蛙鳥鳴般「啾！」或莫氏樹蛙清亮合鳴） */
   playMountainFrogCall(): void {
     if (!this.ctx || !this.masterGain || this.muted) return;
     const baseTime = this.ctx.currentTime + 0.04;
@@ -179,13 +246,11 @@ export class NatureSynth {
     }
   }
 
-  /** 拾取立體注音石印時的清脆玉石泛音 */
   playRunePickup(): void {
     this.unlock();
     if (!this.ctx || !this.masterGain || this.muted) return;
     const now = this.ctx.currentTime;
-    const freqs = [587.33, 880.0]; // D5 -> A5 五聲清音
-    freqs.forEach((f, idx) => {
+    [587.33, 880.0].forEach((f, idx) => {
       if (!this.ctx || !this.masterGain) return;
       const t = now + idx * 0.07;
       const osc = this.ctx.createOscillator();
@@ -204,7 +269,6 @@ export class NatureSynth {
     });
   }
 
-  /** 凝印共鳴成功時的溫潤五聲音階和弦（依共鳴類型附帶生態彩蛋音） */
   playResonanceChord(actionCode: string): void {
     this.unlock();
     if (!this.ctx || !this.masterGain || this.muted) return;
@@ -241,7 +305,6 @@ export class NatureSynth {
     }
   }
 
-  /** 音韻未合時的輕微木石低沉提示音 */
   playInvalidTone(): void {
     this.unlock();
     if (!this.ctx || !this.masterGain || this.muted) return;

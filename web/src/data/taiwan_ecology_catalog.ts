@@ -57,35 +57,35 @@ export interface RunePlacementSpec {
 }
 
 export const RUNE_PLACEMENTS: readonly RunePlacementSpec[] = [
-  // === 主線前段（登山口 -> 鐵杉林 -> 箭竹坡 -> 風口觀雲石台，6 顆拼「雲海 ㄩㄣˊ ㄏㄞˇ」）===
-  { symbol: 'ㄩ', zone: 'main_early', x:  -4, z: 102, clue: '登山口稜線石階旁' },
-  { symbol: 'ㄣ', zone: 'main_early', x: -13, z:  88, clue: '鐵杉霧林入口轉角' },
-  { symbol: 'ˊ', zone: 'main_early', x: -15, z:  70, clue: '霧林倒木觀景點' },
-  { symbol: 'ㄏ', zone: 'main_early', x:  -5, z:  46, clue: '紅檜巨木稜線折返處' },
-  { symbol: 'ㄞ', zone: 'main_early', x:  14, z:  28, clue: '高山箭竹草坡中段' },
-  { symbol: 'ˇ', zone: 'main_early', x:  15, z:   8, clue: '風口觀雲石台前緣' },
+  // === 主線前段（太魯閣峽谷車道 -> 合歡山武嶺公路 -> 觀雲石台，6 顆拼「雲海 ㄩㄣˊ ㄏㄞˇ」）===
+  { symbol: 'ㄩ', zone: 'main_early', x:  20, z: 242, clue: '太魯閣峽谷起點峭壁車道側' },
+  { symbol: 'ㄣ', zone: 'main_early', x:  14, z: 192, clue: '立霧溪大理石岩壁彎道' },
+  { symbol: 'ˊ', zone: 'main_early', x: -24, z: 132, clue: '盤山出谷觀景彎道' },
+  { symbol: 'ㄏ', zone: 'main_early', x: -16, z:  80, clue: '合歡山台14甲雲海大彎' },
+  { symbol: 'ㄞ', zone: 'main_early', x:  38, z:  28, clue: '合歡山箭竹草坡稜線' },
+  { symbol: 'ˇ', zone: 'main_early', x:  25, z: -12, clue: '合歡山武嶺 3,275m 觀雲石台前' },
 
-  // === 主線後段（雲霧石階 -> 碎石坡 -> 3,952m 主峰印台，6 顆拼「日出 ㄖˋ ㄔㄨ」「玉山 ㄩˋ ㄕㄢ」）===
-  { symbol: 'ㄖ', zone: 'main_late', x:   1, z: -15, clue: '雲霧石階起點岩塊旁' },
-  { symbol: 'ˋ', zone: 'main_late', x:  -7, z: -26, clue: '風口碎石坡護欄側' },
-  { symbol: 'ㄔ', zone: 'main_late', x: -11, z: -36, clue: '玉山圓柏峭壁折返點' },
-  { symbol: 'ㄨ', zone: 'main_late', x:  -8, z: -45, clue: '主峰前碎石稜線' },
-  { symbol: 'ㄕ', zone: 'main_late', x:  -4, z: -51, clue: '主峰登頂前最後岩階' },
-  { symbol: 'ㄢ', zone: 'main_late', x:   5, z: -52, clue: '玉山主峰印台側畔' },
+  // === 主線後段（雪山冷杉黑森林 -> 雲霧石階 -> 3,952m 玉山主峰印台，6 顆拼「日出 ㄖˋ ㄔㄨ」「玉山 ㄩˋ ㄕㄢ」）===
+  { symbol: 'ㄖ', zone: 'main_late', x:  -8, z: -56, clue: '雪山冷杉黑森林入口' },
+  { symbol: 'ˋ', zone: 'main_late', x: -26, z: -96, clue: '黑森林幽靜巨木步道' },
+  { symbol: 'ㄔ', zone: 'main_late', x: -32, z: -130, clue: '穿出黑森林・雲霧石階起點' },
+  { symbol: 'ㄨ', zone: 'main_late', x: -18, z: -158, clue: '玉山風口碎石坡折返點' },
+  { symbol: 'ㄕ', zone: 'main_late', x:  -6, z: -184, clue: '玉山主峰登頂前岩階' },
+  { symbol: 'ㄢ', zone: 'main_late', x:   8, z: -196, clue: '3,952m 玉山主峰印台側畔' },
 
-  // === 林間生態探索石印（12 顆，散佈於各海拔棲地觀景點）===
-  { symbol: 'ㄇ', zone: 'flora_trail',    x: -22, z:  64, clue: '千年紅檜神木樹根下' },
-  { symbol: 'ㄊ', zone: 'flora_trail',    x: -24, z:  84, clue: '台灣鐵杉純林幽徑' },
-  { symbol: 'ㄝ', zone: 'flora_trail',    x:  -2, z:  62, clue: '鐵杉與箭竹交界坡' },
-  { symbol: 'ㄉ', zone: 'flora_trail',    x:  26, z:  16, clue: '玉山杜鵑花叢斜坡' },
-  { symbol: 'ㄐ', zone: 'flora_trail',    x:  24, z:  34, clue: '玉山箭竹浪花高點' },
-  { symbol: 'ㄧ', zone: 'flora_trail',    x:   4, z:  36, clue: '潮濕岩壁一葉蘭棲地' },
-  { symbol: 'ㄓ', zone: 'wildlife_trail', x:  18, z:  -8, clue: '迷霧草坡帝雉足跡旁' },
-  { symbol: 'ㄅ', zone: 'flora_trail',    x: -16, z: -32, clue: '玉山圓柏盤根巨岩旁' },
-  { symbol: 'ㄛ', zone: 'flora_trail',    x: -18, z: -44, clue: '主峰西側風化板岩台' },
-  { symbol: 'ㄟ', zone: 'wildlife_trail', x: -24, z:  50, clue: '闊葉針葉混合林深處' },
-  { symbol: 'ㄒ', zone: 'wildlife_trail', x: -18, z:  36, clue: '黑熊抓痕枯木旁' },
-  { symbol: 'ㄥ', zone: 'wildlife_trail', x:   8, z:  54, clue: '山風吹拂的林緣巨石' },
+  // === 四大走廊棲地生態探索石印（12 顆，依真實棲地分佈於峽谷溪畔、合歡花坡、雪山黑森林）===
+  { symbol: 'ㄇ', zone: 'flora_trail',    x: -36, z: -84, clue: '雪山黑森林千年冷檜巨木下' },
+  { symbol: 'ㄊ', zone: 'flora_trail',    x: -10, z: -88, clue: '台灣鐵杉純林稜線' },
+  { symbol: 'ㄝ', zone: 'flora_trail',    x:  34, z:  46, clue: '合歡山箭竹與鐵杉交界坡' },
+  { symbol: 'ㄉ', zone: 'flora_trail',    x:  52, z:   4, clue: '合歡山玉山杜鵑花叢斜坡' },
+  { symbol: 'ㄐ', zone: 'flora_trail',    x:  30, z:  -4, clue: '箭竹草原浪花高點' },
+  { symbol: 'ㄧ', zone: 'flora_trail',    x:   2, z: 170, clue: '太魯閣潮濕岩壁一葉蘭棲地' },
+  { symbol: 'ㄓ', zone: 'wildlife_trail', x:   6, z: -42, clue: '武嶺迷霧林緣帝雉足跡旁' },
+  { symbol: 'ㄅ', zone: 'flora_trail',    x: -24, z: -146, clue: '玉山圓柏盤根巨岩旁' },
+  { symbol: 'ㄛ', zone: 'flora_trail',    x: -18, z: -176, clue: '主峰西側風化古板岩台' },
+  { symbol: 'ㄟ', zone: 'wildlife_trail', x: -38, z: -64, clue: '雪山黑森林深處黑熊棲地' },
+  { symbol: 'ㄒ', zone: 'wildlife_trail', x: -16, z: 215, clue: '太魯閣立霧溪畔蛙鳴巨石旁' },
+  { symbol: 'ㄥ', zone: 'wildlife_trail', x:  12, z: 224, clue: '峽谷溪風吹拂的岩台' },
 ];
 
 /**

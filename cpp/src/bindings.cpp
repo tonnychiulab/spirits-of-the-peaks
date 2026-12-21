@@ -16,7 +16,6 @@ EMSCRIPTEN_BINDINGS(spirits_core) {
         .field("z", &TrailWaypoint::z)
         .field("id", &TrailWaypoint::id);
 
-    // 同時暴露正名欄位 isResonanceTriggered 與原規格相容欄位 isSpellTriggered
     value_object<ResonanceResult>("ResonanceResult")
         .field("isValidSyllable", &ResonanceResult::isValidSyllable)
         .field("isResonanceTriggered", &ResonanceResult::isResonanceTriggered)
@@ -32,8 +31,12 @@ EMSCRIPTEN_BINDINGS(spirits_core) {
         .function("getNormalsView", &TerrainGenerator::getNormalsView)
         .function("getIndicesView", &TerrainGenerator::getIndicesView)
         .function("getTrailMaskView", &TerrainGenerator::getTrailMaskView)
+        .function("getRoadMaskView", &TerrainGenerator::getRoadMaskView)
+        .function("getRiverMaskView", &TerrainGenerator::getRiverMaskView)
         .function("getHeightAt", &TerrainGenerator::getHeightAt)
         .function("getTrailWeightAt", &TerrainGenerator::getTrailWeightAt)
+        .function("getRoadWeightAt", &TerrainGenerator::getRoadWeightAt)
+        .function("getRiverWeightAt", &TerrainGenerator::getRiverWeightAt)
         .function("getWaypoints", &TerrainGenerator::getWaypoints);
 
     class_<BopomofoEngine>("BopomofoEngine")

@@ -24,11 +24,11 @@ export class SealPedestalManager {
   constructor(getHeightAt: (x: number, z: number) => number) {
     this.createPedestal({
       id: 'overlook',
-      title: '風口・觀雲石台',
-      subtitle: '可於此排列注音石印，與山谷雲海及林間萬物共鳴',
-      x: 10,
-      z: -4,
-      y: getHeightAt(10, -4),
+      title: '合歡山武嶺 3,275m・觀雲石台',
+      subtitle: '佇立台14甲最高點，排列注音石印與山谷雲海及百岳萬物共鳴',
+      x: 18,
+      z: -26,
+      y: getHeightAt(18, -26),
       accentColor: 0x38bdf8,
       includeSummitMarker: false,
     });
@@ -38,8 +38,8 @@ export class SealPedestalManager {
       title: '玉山主峰・3,952m 主峰印台',
       subtitle: '東北亞第一高峰石碑旁，凝印共鳴山岳晨曦與百岳圖鑑',
       x: 0,
-      z: -56,
-      y: getHeightAt(0, -56),
+      z: -205,
+      y: getHeightAt(0, -205),
       accentColor: 0xfbbf24,
       includeSummitMarker: true,
     });

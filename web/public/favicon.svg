@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0f2537"/>
+      <stop offset="100%" stop-color="#163242"/>
+    </linearGradient>
+    <linearGradient id="peak" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#fbbf24"/>
+    </linearGradient>
+  </defs>
+  <circle cx="32" cy="32" r="30" fill="url(#bg)" stroke="url(#peak)" stroke-width="2.5"/>
+  <!-- 玉山主峰與群峰剪影 -->
+  <path d="M8 46 L21 28 L27 35 L34 18 L43 34 L48 29 L56 46 Z" fill="#1e3a4c" stroke="#7dd3fc" stroke-width="1.4" stroke-linejoin="round"/>
+  <!-- 山谷雲海波紋 -->
+  <path d="M10 47 Q22 43 32 47 T54 47" fill="none" stroke="#e0f2fe" stroke-width="2" stroke-linecap="round" opacity="0.85"/>
+  <!-- 發光青金注音「ㄩ」山靈印記 -->
+  <path d="M23 23 L23 36 L41 36 L41 23" fill="none" stroke="#fde68a" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

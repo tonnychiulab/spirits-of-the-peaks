@@ -10,7 +10,9 @@ const checks = [
   { file: path.join(webRoot, 'src/wasm/spirits_core.wasm'), minBytes: 20_000, label: 'Source Wasm binary' },
   { file: path.join(webRoot, 'src/wasm/spirits_core.js'), minBytes: 5_000, label: 'Source Wasm glue JS' },
   { file: path.join(webRoot, 'public/fonts/BopomofoSubset.json'), minBytes: 5_000, label: '3D Bopomofo typeface JSON' },
+  { file: path.join(webRoot, 'public/favicon.svg'), minBytes: 300, label: 'Source SVG favicon' },
   { file: path.join(distDir, 'index.html'), minBytes: 300, label: 'Built dist/index.html' },
+  { file: path.join(distDir, 'favicon.svg'), minBytes: 300, label: 'Built dist/favicon.svg' },
   { file: path.join(distDir, '_headers'), minBytes: 100, label: 'Cloudflare Pages _headers' },
   { file: path.join(distDir, 'fonts/BopomofoSubset.json'), minBytes: 5_000, label: 'Built dist/fonts/BopomofoSubset.json' },
 ];
