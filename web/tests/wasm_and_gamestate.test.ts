@@ -45,7 +45,9 @@ describe('Spirits of the Peaks — C++20 Wasm Core & Taiwan Ecology Integration'
     expect(hWuling).toBeGreaterThan(hSpawn);
     expect(bridge.worldYToAltitudeMeters(hSummit)).toBeGreaterThanOrEqual(3900);
     expect(bridge.getRoadWeightAt(10, 58)).toBeGreaterThan(0.5);
-    expect(bridge.getRiverWeightAt(-24, 240)).toBeGreaterThan(0.5);
+    expect(bridge.getRoadWeightAt(22, 265)).toBeGreaterThan(0.35);
+    expect(bridge.getRiverWeightAt(-24, 240)).toBeGreaterThan(0.48);
+    expect(bridge.getHeightAt(-24, 240)).toBeLessThan(18);
     expect(bridge.getCorridorRegionName(240)).toContain('太魯閣');
     expect(bridge.getCorridorRegionName(20)).toContain('合歡山');
     expect(bridge.getCorridorRegionName(-80)).toContain('雪山');

@@ -109,19 +109,23 @@ async function bootstrap(): Promise<void> {
     spawnPosition: spawnPos,
     worldSize: terrainBuffers.worldSize,
     getHeightAt,
+    getRoadWeightAt: (x, z) => wasm.getRoadWeightAt(x, z),
+    getTrailWeightAt: (x, z) => wasm.getTrailWeightAt(x, z),
+    getRiverWeightAt: (x, z) => wasm.getRiverWeightAt(x, z),
     onInteractPressed: () => {
       if (currentInteractAction) currentInteractAction();
     },
     onMistBarrierHit: () => {
       synth.playInvalidTone();
-      const toast = document.querySelector('#hud-toast');
-      if (toast) {
-        toast.textContent =
-          '前方玉山風口雲霧濃密、石階未顯——請先於合歡山武嶺「觀雲石台」拼出「雲海 (ㄩㄣˊ ㄏㄞˇ)」撥雲見路！';
-      }
+      overlayRef?.showNotice(
+        '前方玉山風口雲霧濃密、石階未顯——請先於合歡山武嶺「觀雲石台」拼出「雲海 (ㄩㄣˊ ㄏㄞˇ)」撥雲見路！',
+      );
     },
     onModeChanged: (travel, cam) => {
       overlayRef?.syncModeButtons(travel, cam);
+    },
+    onSafetyNotice: (message) => {
+      overlayRef?.showNotice(message);
     },
   });
   scene.add(player.avatar.group);
@@ -161,6 +165,7 @@ async function bootstrap(): Promise<void> {
     },
     onToggleTravelMode: () => player.toggleTravelMode(),
     onToggleCameraMode: () => player.toggleCameraMode(),
+    onRescueToRoad: () => player.rescueToSafeRoad('已一鍵平安返回最近的安全車道／步道。'),
     onInteractClick: () => {
       if (currentInteractAction) currentInteractAction();
     },

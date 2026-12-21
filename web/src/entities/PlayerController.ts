@@ -12,9 +12,10 @@ export interface PlayerMoveInput {
 
 /**
  * 雙平台自適應「騎車＋徒步」雙模式＆「第三人稱／第一人稱」雙視角控制器：
- * - 預設為「復古山林機車 + 第三人稱跟隨視角」，按 R 切換騎車/徒步，按 V 切換第三/第一人稱
- * - 桌機：WASD / 方向鍵移動與轉向、Shift 加速、Space 跳躍、PointerLock 或滑鼠拖曳轉視角
- * - 手機：左下虛擬搖桿移動、右側滑動轉視角、右下互動/跳躍/切換按鈕
+ * - 內建人車三層零卡死安全防護：
+ *   1. 公路騎車模式護欄柔和防衝崖擋牆（避免過彎高速衝下太魯閣／合歡山懸崖）
+ *   2. 人車皆適用墜谷／落水自動歸位（跌落超過安全高差或落入立霧溪自動送回上一個安全點）
+ *   3. 隨時按 H 鍵或點選 HUD/觸控鈕一鍵回到安全路面
  */
 export class PlayerController {
   public readonly camera: THREE.PerspectiveCamera;
@@ -24,7 +25,7 @@ export class PlayerController {
   private travelMode: TravelMode = 'motorcycle';
   private cameraMode: CameraMode = 'third_person';
 
-  private yaw = 0; // 0 表示面向 -Z（一路向北：太魯閣 -> 合歡山 -> 雪山 -> 玉山）
+  private yaw = 0;
   private pitch = 0.14;
   private currentSpeed = 0;
   private velocityY = 0;
@@ -47,16 +48,26 @@ export class PlayerController {
   private inputEnabled = true;
   private fogCleared = false;
   private lastMistWarningAt = 0;
+  private lastGuardrailNoticeAt = 0;
+
+  // 人車安全歸位記錄點（定期記錄於合法路面／步道之安全座標）
+  private readonly lastSafePosition = new THREE.Vector3();
+  private lastSafeYaw = 0;
+  private wasOnHighway = true;
 
   private readonly smoothCamPos = new THREE.Vector3();
   private readonly smoothLookAt = new THREE.Vector3();
   private camInitialized = false;
 
   private readonly getHeightAt: (x: number, z: number) => number;
+  private readonly getRoadWeightAt: (x: number, z: number) => number;
+  private readonly getTrailWeightAt: (x: number, z: number) => number;
+  private readonly getRiverWeightAt: (x: number, z: number) => number;
   private readonly domElement: HTMLElement;
   private readonly onInteractPressed: () => void;
   private readonly onMistBarrierHit: () => void;
   private readonly onModeChanged: (travel: TravelMode, cam: CameraMode) => void;
+  private readonly onSafetyNotice: (message: string) => void;
 
   constructor(options: {
     camera: THREE.PerspectiveCamera;
@@ -64,16 +75,24 @@ export class PlayerController {
     spawnPosition: THREE.Vector3;
     worldSize: number;
     getHeightAt: (x: number, z: number) => number;
+    getRoadWeightAt: (x: number, z: number) => number;
+    getTrailWeightAt: (x: number, z: number) => number;
+    getRiverWeightAt: (x: number, z: number) => number;
     onInteractPressed: () => void;
     onMistBarrierHit: () => void;
     onModeChanged: (travel: TravelMode, cam: CameraMode) => void;
+    onSafetyNotice: (message: string) => void;
   }) {
     this.camera = options.camera;
     this.domElement = options.domElement;
     this.getHeightAt = options.getHeightAt;
+    this.getRoadWeightAt = options.getRoadWeightAt;
+    this.getTrailWeightAt = options.getTrailWeightAt;
+    this.getRiverWeightAt = options.getRiverWeightAt;
     this.onInteractPressed = options.onInteractPressed;
     this.onMistBarrierHit = options.onMistBarrierHit;
     this.onModeChanged = options.onModeChanged;
+    this.onSafetyNotice = options.onSafetyNotice;
     this.worldHalfBound = options.worldSize * 0.46;
 
     this.avatar = new RiderAvatar();
@@ -81,6 +100,9 @@ export class PlayerController {
 
     this.position.copy(options.spawnPosition);
     this.position.y = this.getHeightAt(this.position.x, this.position.z);
+    this.lastSafePosition.copy(this.position);
+    this.lastSafeYaw = this.yaw;
+
     this.syncCamera(1);
     this.bindEvents();
   }
@@ -103,6 +125,8 @@ export class PlayerController {
       this.toggleTravelMode();
     } else if (e.code === 'KeyV') {
       this.toggleCameraMode();
+    } else if (e.code === 'KeyH') {
+      this.rescueToSafeRoad('手動返回最近的安全車道／步道。');
     }
   };
 
@@ -145,6 +169,18 @@ export class PlayerController {
     }
   };
 
+  /** 一鍵或自動平安傳送回上一個安全車道／步道座標（人車皆適用） */
+  rescueToSafeRoad(reason = '山靈微風已將你平安托回安全路面。'): void {
+    this.position.copy(this.lastSafePosition);
+    this.position.y = this.getHeightAt(this.position.x, this.position.z) + 0.15;
+    this.yaw = this.lastSafeYaw;
+    this.currentSpeed = 0;
+    this.velocityY = 0;
+    this.isGrounded = true;
+    this.camInitialized = false;
+    this.onSafetyNotice(reason);
+  }
+
   toggleTravelMode(): TravelMode {
     this.travelMode = this.travelMode === 'motorcycle' ? 'walking' : 'motorcycle';
     this.currentSpeed = 0;
@@ -170,6 +206,10 @@ export class PlayerController {
 
   getCurrentSpeed(): number {
     return Math.abs(this.currentSpeed);
+  }
+
+  getLastSafePosition(): THREE.Vector3 {
+    return this.lastSafePosition.clone();
   }
 
   applyLookDelta(dx: number, dy: number, sensitivity = 0.0042): void {
@@ -238,6 +278,16 @@ export class PlayerController {
     const safeDt = Math.min(dt, 0.05);
     let steerVisual = 0;
 
+    // 記錄安全點：只要腳踏在柏油車道或登山步道上（且不在河床內），即更新安全歸位點
+    const curRoadW = this.getRoadWeightAt(this.position.x, this.position.z);
+    const curTrailW = this.getTrailWeightAt(this.position.x, this.position.z);
+    const curRiverW = this.getRiverWeightAt(this.position.x, this.position.z);
+    if (this.isGrounded && curRiverW < 0.1 && (curRoadW > 0.35 || curTrailW > 0.35)) {
+      this.lastSafePosition.copy(this.position);
+      this.lastSafeYaw = this.yaw;
+      this.wasOnHighway = curRoadW > 0.35;
+    }
+
     if (this.inputEnabled) {
       const input = this.sampleInput();
       if (input.jump && this.isGrounded) {
@@ -248,7 +298,6 @@ export class PlayerController {
       const moveDelta = new THREE.Vector3();
 
       if (this.travelMode === 'motorcycle') {
-        // 復古山林檔車駕駛物理：W/S 油門煞車、A/D 柔和轉向過彎微傾
         const maxSpeed = input.sprint ? this.bikeBoostSpeed : this.bikeCruiseSpeed;
         const targetSpeed = input.forward >= 0 ? input.forward * maxSpeed : input.forward * 12.0;
         const accel = input.forward !== 0 ? 3.2 : 2.6;
@@ -264,7 +313,6 @@ export class PlayerController {
         const forwardVec = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
         moveDelta.addScaledVector(forwardVec, this.currentSpeed * safeDt);
       } else {
-        // 徒步探索模式：靈活八方向移動
         const speed = input.sprint ? this.walkSprintSpeed : this.walkSpeed;
         const forwardVec = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
         const rightVec = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
@@ -285,7 +333,6 @@ export class PlayerController {
         this.worldHalfBound,
       );
 
-      // 未於武嶺觀雲石台完成「雲海」共鳴前，雪山黑森林出口雲霧石階處 (z < -126) 暫由雲霧提示
       if (!this.fogCleared && candidateZ < -126.0) {
         this.currentSpeed *= 0.2;
         if (elapsed - this.lastMistWarningAt > 3.2) {
@@ -297,12 +344,33 @@ export class PlayerController {
         const nextGround = this.getHeightAt(candidateX, candidateZ);
         const horizDist = Math.hypot(candidateX - this.position.x, candidateZ - this.position.z);
         const slope = horizDist > 1e-4 ? (nextGround - curGround) / horizDist : 0;
+        const nextRoadW = this.getRoadWeightAt(candidateX, candidateZ);
+        const nextTrailW = this.getTrailWeightAt(candidateX, candidateZ);
 
-        if (slope < 1.45 || !this.isGrounded) {
-          this.position.x = candidateX;
-          this.position.z = candidateZ;
+        // 安全防護 1：公路騎車模式護欄柔和擋牆（在公路段過彎快衝出懸崖陡降時自動減速攔下）
+        const isHighwayDropoff =
+          this.travelMode === 'motorcycle' &&
+          this.wasOnHighway &&
+          this.position.z > -32 &&
+          nextRoadW < 0.08 &&
+          nextTrailW < 0.1 &&
+          (nextGround < curGround - 1.1 || slope < -0.55);
+
+        if (isHighwayDropoff) {
+          this.currentSpeed *= 0.25;
+          if (elapsed - this.lastGuardrailNoticeAt > 2.8) {
+            this.lastGuardrailNoticeAt = elapsed;
+            this.onSafetyNotice('公路護欄已緩衝防衝崖！（若欲下車深入林間或溪畔，可按 R 切換徒步）');
+          }
         } else {
-          this.currentSpeed *= 0.4;
+          // 徒步爬坡斜率上限放寬至 2.1，騎車 1.55，讓山徑與林間探索更順暢不卡腳
+          const maxClimbSlope = this.travelMode === 'walking' ? 2.1 : 1.55;
+          if (slope < maxClimbSlope || !this.isGrounded) {
+            this.position.x = candidateX;
+            this.position.z = candidateZ;
+          } else {
+            this.currentSpeed *= 0.4;
+          }
         }
       }
     }
@@ -321,6 +389,24 @@ export class PlayerController {
       this.position.y = THREE.MathUtils.lerp(this.position.y, groundY, Math.min(1, safeDt * 18));
     }
 
+    // 安全防護 2：人車通用「墜谷 / 落水自動安全歸位」
+    const nowRoadW = this.getRoadWeightAt(this.position.x, this.position.z);
+    const nowTrailW = this.getTrailWeightAt(this.position.x, this.position.z);
+    const nowRiverW = this.getRiverWeightAt(this.position.x, this.position.z);
+    const fellIntoRiver = nowRiverW > 0.48 && this.position.y < 18.0;
+    const fellIntoValley =
+      nowRoadW < 0.05 &&
+      nowTrailW < 0.05 &&
+      this.position.y < this.lastSafePosition.y - 14.0;
+
+    if (fellIntoRiver || fellIntoValley) {
+      this.rescueToSafeRoad(
+        fellIntoRiver
+          ? '山靈微風已將你從太魯閣立霧溪畔平安托回車道！（隨時可按 H 返回路面）'
+          : '偵測到跌落深谷，山靈微風已將你平安送回安全路面！（隨時可按 H 返回路面）',
+      );
+    }
+
     this.avatar.setVisible(this.cameraMode === 'third_person');
     this.avatar.update(safeDt, Math.abs(this.currentSpeed), steerVisual, this.yaw, this.position);
     this.syncCamera(safeDt);
@@ -335,7 +421,6 @@ export class PlayerController {
       return;
     }
 
-    // 第三人稱防穿牆跟隨視角（騎車稍遠展現壯闊車道與群峰，徒步稍近便於觀察石印）
     const dist = this.travelMode === 'motorcycle' ? 8.2 : 5.6;
     const heightOffset = this.travelMode === 'motorcycle' ? 3.4 : 2.6;
 
@@ -345,7 +430,6 @@ export class PlayerController {
     const desiredZ = this.position.z + backZ;
     let desiredY = this.position.y + heightOffset + Math.sin(this.pitch) * dist * 0.55;
 
-    // 攝影機地形防穿地檢查：確保鏡頭永遠高於後方山壁至少 1.2m
     const camGround = this.getHeightAt(desiredX, desiredZ);
     if (desiredY < camGround + 1.2) {
       desiredY = camGround + 1.2;

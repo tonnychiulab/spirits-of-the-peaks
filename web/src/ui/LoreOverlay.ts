@@ -19,6 +19,7 @@ export interface LoreOverlayCallbacks {
   onToggleBloom: () => boolean;
   onToggleTravelMode: () => 'motorcycle' | 'walking';
   onToggleCameraMode: () => 'third_person' | 'first_person';
+  onRescueToRoad: () => void;
   onInteractClick: () => void;
   onTouchMove: (forward: number, right: number) => void;
   onTouchLook: (dx: number, dy: number) => void;
@@ -79,6 +80,7 @@ export class LoreOverlay {
         <div class="hud-actions">
           <button class="hud-chip-btn" id="btn-travel" type="button">[R] 騎車中</button>
           <button class="hud-chip-btn" id="btn-cam" type="button">[V] 第三人稱</button>
+          <button class="hud-chip-btn" id="btn-rescue" type="button">[H] 回到路面</button>
           <button class="hud-chip-btn" id="btn-codex" type="button">[Tab] 百岳圖鑑</button>
           <button class="hud-chip-btn" id="btn-mute" type="button">[M] 音效：開</button>
           <button class="hud-chip-btn" id="btn-bloom" type="button">[B] 輝光：開</button>
@@ -99,6 +101,7 @@ export class LoreOverlay {
         </div>
         <div class="touch-look-zone" id="touch-look"></div>
         <div class="touch-action-stack">
+          <button class="touch-btn" id="touch-rescue" type="button">回路面</button>
           <button class="touch-btn" id="touch-travel" type="button">騎/步</button>
           <button class="touch-btn" id="touch-interact" type="button">互動</button>
           <button class="touch-btn" id="touch-jump" type="button">跳躍</button>
@@ -148,6 +151,10 @@ export class LoreOverlay {
     this.camBtn.addEventListener('click', () => {
       const c = this.callbacks.onToggleCameraMode();
       this.syncModeButtons(undefined, c);
+    });
+
+    this.root.querySelector('#btn-rescue')!.addEventListener('click', () => {
+      this.callbacks.onRescueToRoad();
     });
 
     this.root.querySelector('#btn-start-journey')!.addEventListener('click', () => {
@@ -274,6 +281,14 @@ export class LoreOverlay {
         this.syncModeButtons(m, undefined);
       });
     }
+    const rescueTouchBtn = this.root.querySelector('#touch-rescue') as HTMLButtonElement | null;
+    if (rescueTouchBtn) {
+      rescueTouchBtn.addEventListener('click', () => this.callbacks.onRescueToRoad());
+    }
+  }
+
+  showNotice(text: string): void {
+    this.toastEl.textContent = text;
   }
 
   syncModeButtons(travel?: 'motorcycle' | 'walking', cam?: 'third_person' | 'first_person'): void {
