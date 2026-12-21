@@ -49,6 +49,37 @@ if (wasmFiles.length === 0) {
   }
 }
 
+// 品牌一致性與文化去宗教化紅線稽核
+const builtHtml = fs.readFileSync(path.join(distDir, 'index.html'), 'utf8');
+if (!builtHtml.includes('<title>山靈印：百岳注音錄</title>')) {
+  console.error('[FAIL] Brand title mismatch in dist/index.html (expected "<title>山靈印：百岳注音錄</title>")');
+  ok = false;
+} else {
+  console.log('[PASS] Brand title consistency: <title>山靈印：百岳注音錄</title>');
+}
+
+const forbiddenTerms = ['祭壇', '咒語', '咒印', '神蹟', 'AltarPuzzle'];
+const scanDir = (dir) => {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name !== 'wasm') scanDir(full);
+    } else if (/\.(ts|html|css)$/.test(entry.name)) {
+      const content = fs.readFileSync(full, 'utf8');
+      for (const term of forbiddenTerms) {
+        if (content.includes(term)) {
+          console.error(`[FAIL] Forbidden legacy term "${term}" found in ${full}`);
+          ok = false;
+        }
+      }
+    }
+  }
+};
+scanDir(path.join(webRoot, 'src'));
+if (ok) {
+  console.log('[PASS] Brand & cultural terminology redline audit (0 legacy terms)');
+}
+
 if (!ok) {
   process.exit(1);
 }

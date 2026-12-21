@@ -29,7 +29,7 @@ spirits-of-the-peaks/
 │   ├── build.sh                  # Emscripten 編譯腳本 (產出至 web/src/wasm/)
 │   ├── include/
 │   │   ├── terrain_gen.hpp       # 百岳地形生成與高度查詢
-│   │   ├── bopomofo_trie.hpp     # 注音拼音合法性與山靈咒語 Trie 引擎
+│   │   ├── bopomofo_trie.hpp     # 注音拼音合法性與山靈印共鳴 Trie 引擎
 │   │   └── shared_types.hpp      # C++ 與 JS 共享記憶體資料結構
 │   └── src/
 │       ├── terrain_gen.cpp
@@ -170,10 +170,10 @@ spirits-of-the-peaks/
 * 實作 `SeaOfClouds.ts` 自訂 GLSL 雲海著色器與基礎環境光照。
 * 實作 `PlayerController.ts`，完成 `WASD` 登山移動與 `getHeightAt` 貼地碰撞。
 
-### Milestone 3: 3D 注音符文、祭壇拼字與神蹟互動
+### Milestone 3: 3D 注音符文、共鳴石台拼字與山林景致變化
 * 載入支援完整注音字集的字型，實作 `BopomofoRune.ts` 生成發光立體注音石碑，散佈於登山路徑上供玩家拾取。
-* 實作山頂祭壇（`AltarPuzzle.ts`）與 UI 選單，允許玩家將收集到的注音填入插槽並送交 C++ 引擎驗證。
-* 串接咒語觸發事件：拼出 `ㄩㄣˊ ㄏㄞˇ`、`ㄖˋ ㄔㄨ`、`ㄩˋ ㄕㄢ` 時，動態改變場景霧氣濃度、太陽角度與粒子特效。
+* 實作共鳴石台（`SealPedestal.ts`）與 UI 選單，允許玩家將收集到的注音填入插槽並送交 C++ 引擎驗證。
+* 串接共鳴觸發事件：拼出 `ㄩㄣˊ ㄏㄞˇ`、`ㄖˋ ㄔㄨ`、`ㄩˋ ㄕㄢ` 時，動態改變場景霧氣濃度、太陽角度與粒子特效。
 
 ### Milestone 4: 程序化山林音效與百岳圖鑑打磨
 * 實作 `NatureSynth.ts`，使用原生 Web Audio API 合成隨海拔高度變化的高山風聲（濾波白噪音）與清脆的五色鳥/帝雉鳥鳴。

@@ -466,8 +466,8 @@ export class PlayerController {
     if (fellIntoRiver || fellIntoValley) {
       this.rescueToSafeRoad(
         fellIntoRiver
-          ? '山靈微風已將你從太魯閣立霧溪畔平安托回車道！（隨時可按 H 返回路面）'
-          : '偵測到跌落深谷，山靈微風已將你平安送回安全路面！（隨時可按 H 返回路面）',
+          ? '山靈微風已將你從太魯閣立霧溪畔平安托回車道！（隨時可按 Alt+H 返回路面）'
+          : '偵測到跌落深谷，山靈微風已將你平安送回安全路面！（隨時可按 Alt+H 返回路面）',
       );
     }
 

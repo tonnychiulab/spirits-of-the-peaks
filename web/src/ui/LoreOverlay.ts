@@ -172,7 +172,7 @@ export class LoreOverlay {
       <div class="start-banner" id="start-banner">
         <div class="start-card">
           <h1>山靈印：百岳注音錄</h1>
-          <div class="en-sub">Spirits of the Peaks · 太魯閣 × 合歡山 × 雪山 × 玉山</div>
+          <div class="en-sub">Spirits of the Peaks: Bopomofo Odyssey · 太魯閣 × 合歡山 × 雪山 × 玉山</div>
           <p>
             從鬼斧神工的太魯閣立霧溪峽谷啟程，騎乘山林檔車盤上合歡山台 14 甲武嶺稜線俯瞰雲海，
             穿過雪山冷杉黑森林，最後登頂 3,952m 玉山主峰。沿途拾取發光的立體注音石印，
