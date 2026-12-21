@@ -1,0 +1,142 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { WasmBridge } from '../src/core/WasmBridge.ts';
+import { GameState } from '../src/core/GameState.ts';
+import {
+  ALL_BOPOMOFO_SYMBOLS,
+  RUNE_PLACEMENTS,
+  TAIWAN_ECOLOGY_CATALOG,
+} from '../src/data/taiwan_ecology_catalog.ts';
+
+describe('Spirits of the Peaks — C++20 Wasm Core & Taiwan Ecology Integration', () => {
+  const bridge = new WasmBridge();
+
+  beforeAll(async () => {
+    await bridge.init();
+  });
+
+  afterAll(() => {
+    bridge.dispose();
+  });
+
+  it('generates valid Yushan terrain buffers with zero NaNs and monotonic trail elevation', () => {
+    const buffers = bridge.initTerrain({
+      gridSize: 97,
+      worldSize: 320,
+      maxHeight: 88,
+      seed: 3952,
+    });
+
+    expect(buffers.vertices.length).toBe(97 * 97 * 3);
+    expect(buffers.normals.length).toBe(97 * 97 * 3);
+    expect(buffers.indices.length).toBe(96 * 96 * 6);
+    expect(buffers.trailMask.length).toBe(97 * 97);
+
+    for (let i = 0; i < 300; i += 1) {
+      expect(Number.isFinite(buffers.vertices[i])).toBe(true);
+      expect(Number.isFinite(buffers.normals[i])).toBe(true);
+    }
+
+    const hSpawn = bridge.getHeightAt(0, 112);
+    const hOverlook = bridge.getHeightAt(10, -4);
+    const hSummit = bridge.getHeightAt(0, -56);
+    expect(hSummit).toBeGreaterThan(hOverlook);
+    expect(hOverlook).toBeGreaterThan(hSpawn);
+    expect(bridge.worldYToAltitudeMeters(hSummit)).toBeGreaterThanOrEqual(3900);
+  });
+
+  it('satisfies Milestone 1 check: evaluates ["ㄩˋ", "ㄕㄢ"] and single-symbol ["ㄩ", "ˋ", "ㄕ", "ㄢ"]', () => {
+    const bySyllable = bridge.evaluateSequence(['ㄩˋ', 'ㄕㄢ']);
+    expect(bySyllable.isValidSyllable).toBe(true);
+    expect(bySyllable.isResonanceTriggered).toBe(true);
+    expect(bySyllable.isSpellTriggered).toBe(true);
+    expect(bySyllable.matchedWord).toContain('玉山');
+    expect(bySyllable.actionCode).toBe('AWAKEN_JADE_PEAK');
+
+    const bySymbol = bridge.evaluateSequence(['ㄩ', 'ˋ', 'ㄕ', 'ㄢ']);
+    expect(bySymbol.isValidSyllable).toBe(true);
+    expect(bySymbol.isResonanceTriggered).toBe(true);
+    expect(bySymbol.actionCode).toBe('AWAKEN_JADE_PEAK');
+  });
+
+  it('validates all 27 curated Yushan ecology catalog entries (including flora, frogs, salamander/dollfish科普, and native snakes)', () => {
+    expect(TAIWAN_ECOLOGY_CATALOG.length).toBe(27);
+    expect(bridge.getRegisteredEntryCount()).toBeGreaterThanOrEqual(27);
+
+    for (const entry of TAIWAN_ECOLOGY_CATALOG) {
+      for (const trigger of entry.triggers) {
+        // 測試音節陣列模式
+        const resSyllable = bridge.evaluateSequence(trigger);
+        expect(resSyllable.isValidSyllable, `Invalid syllable for ${entry.name}: ${trigger.join(' ')}`).toBe(true);
+        expect(resSyllable.isResonanceTriggered, `Not triggered for ${entry.name}`).toBe(true);
+        expect(resSyllable.actionCode).toBe(entry.actionCode);
+
+        // 測試單符拆解模式（模擬玩家於石台逐顆點選注音符號）
+        const flatSymbols = Array.from(trigger.join(''));
+        const resSymbols = bridge.evaluateSequence(flatSymbols);
+        expect(resSymbols.isValidSyllable, `Single-symbol failed for ${entry.name}: ${flatSymbols.join(',')}`).toBe(true);
+        expect(resSymbols.isResonanceTriggered, `Single-symbol not matched for ${entry.name}`).toBe(true);
+        expect(resSymbols.actionCode).toBe(entry.actionCode);
+      }
+    }
+
+    // 明確驗證「娃娃魚」溫馨科普別名能導向台灣山椒魚
+    const dollfish = bridge.evaluateSequence(['ㄨ', 'ㄚ', 'ˊ', 'ㄨ', 'ㄚ', 'ˊ', 'ㄩ', 'ˊ']);
+    expect(dollfish.isResonanceTriggered).toBe(true);
+    expect(dollfish.matchedWord).toBe('台灣山椒魚');
+    expect(dollfish.loreText).toContain('冰河');
+
+    // 明確驗證台灣原生蛇類與高山植物
+    const viper = bridge.evaluateSequence(['ㄍ', 'ㄨ', 'ㄟ', 'ㄎ', 'ㄜ', 'ˊ', 'ㄏ', 'ㄨ', 'ㄚ']);
+    expect(viper.isResonanceTriggered).toBe(true);
+    expect(viper.matchedWord).toBe('菊池氏龜殼花');
+
+    const azalea = bridge.evaluateSequence(['ㄉ', 'ㄨ', 'ˋ', 'ㄐ', 'ㄩ', 'ㄢ']);
+    expect(azalea.isResonanceTriggered).toBe(true);
+    expect(azalea.matchedWord).toBe('玉山杜鵑');
+  });
+
+  it('rejects invalid Mandarin bopomofo combinations', () => {
+    expect(bridge.isValidMandarinSyllable('ㄅㄩ')).toBe(false);
+    expect(bridge.isValidMandarinSyllable('ㄍㄧ')).toBe(false);
+    expect(bridge.isValidMandarinSyllable('ㄒㄨ')).toBe(false);
+
+    const invalid = bridge.evaluateSequence(['ㄅ', 'ㄩ', 'ㄍ', 'ㄧ']);
+    expect(invalid.isValidSyllable).toBe(false);
+    expect(invalid.isResonanceTriggered).toBe(false);
+  });
+
+  it('drives GameState progression: 24 trail runes -> Cloud Sea -> Sunrise -> Jade Peak & 41-symbol Awakening', () => {
+    expect(RUNE_PLACEMENTS.length).toBe(24);
+    const state = new GameState();
+
+    // 1. 拾取前段石印並於風口觀雲石台拼出「雲海」
+    for (const sym of ['ㄩ', 'ㄣ', 'ˊ', 'ㄏ', 'ㄞ', 'ˇ']) {
+      expect(state.collectRune(sym)).toBe(true);
+      state.appendSlotSymbol(sym);
+    }
+    const cloudRes = bridge.evaluateSequence(state.getSnapshot().pedestalSlots);
+    const cloudOut = state.applyResonanceResult(cloudRes);
+    expect(cloudOut.status).toBe('resonated');
+    expect(state.getSnapshot().effects.fogCleared).toBe(true);
+
+    // 2. 拾取後段石印拼出「日出」與「玉山」
+    for (const sym of ['ㄖ', 'ˋ', 'ㄔ', 'ㄨ', 'ㄕ', 'ㄢ']) {
+      state.collectRune(sym);
+    }
+
+    for (const sym of ['ㄖ', 'ˋ', 'ㄔ', 'ㄨ']) state.appendSlotSymbol(sym);
+    state.applyResonanceResult(bridge.evaluateSequence(state.getSnapshot().pedestalSlots));
+    expect(state.getSnapshot().effects.sunriseSummoned).toBe(true);
+
+    for (const sym of ['ㄩ', 'ˋ', 'ㄕ', 'ㄢ']) state.appendSlotSymbol(sym);
+    state.applyResonanceResult(bridge.evaluateSequence(state.getSnapshot().pedestalSlots));
+
+    const finalSnap = state.getSnapshot();
+    expect(finalSnap.effects.jadePeakAwakened).toBe(true);
+    expect(finalSnap.allRunesAwakened).toBe(true);
+    expect(finalSnap.collectedRunes.length).toBe(ALL_BOPOMOFO_SYMBOLS.length);
+    expect(finalSnap.unlockedLoreIds).toContain('cloud_sea');
+    expect(finalSnap.unlockedLoreIds).toContain('sunrise');
+    expect(finalSnap.unlockedLoreIds).toContain('jade_peak');
+  });
+});

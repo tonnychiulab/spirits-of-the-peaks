@@ -1,0 +1,578 @@
+:root {
+  --bg-slate: rgba(15, 23, 30, 0.78);
+  --bg-slate-strong: rgba(12, 19, 26, 0.92);
+  --border-jade: rgba(125, 211, 252, 0.32);
+  --border-gold: rgba(251, 191, 36, 0.48);
+  --text-main: #f1f5f9;
+  --text-muted: #94a3b8;
+  --accent-jade: #38bdf8;
+  --accent-leaf: #34d399;
+  --accent-gold: #fbbf24;
+  --accent-warn: #fb7185;
+  --font-sans: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0d161e;
+  color: var(--text-main);
+  font-family: var(--font-sans);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#scene-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+#hud-root {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+
+/* === 低干擾左上角狀態條 === */
+.hud-top-left {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  max-width: min(360px, calc(100vw - 28px));
+  background: var(--bg-slate);
+  border: 1px solid var(--border-jade);
+  border-radius: 12px;
+  padding: 10px 14px;
+  backdrop-filter: blur(8px);
+  pointer-events: auto;
+}
+
+.hud-title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.hud-title {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #f8fafc;
+}
+
+.hud-altitude {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent-gold);
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-objective {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #cbd5e1;
+}
+
+.hud-actions {
+  margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.hud-chip-btn {
+  background: rgba(30, 41, 59, 0.85);
+  color: var(--text-main);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.hud-chip-btn:hover {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: var(--accent-jade);
+}
+
+/* === 畫面中央柔和準星與互動提示 === */
+.hud-crosshair {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.7);
+  transform: translate(-50%, -50%);
+}
+
+.hud-interact-prompt {
+  position: absolute;
+  top: calc(50% + 26px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--bg-slate-strong);
+  border: 1px solid var(--border-gold);
+  color: #fef3c7;
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  pointer-events: auto;
+  cursor: pointer;
+  display: none;
+}
+
+.hud-interact-prompt.visible {
+  display: block;
+}
+
+/* === 下方緊湊山靈印羅盤與快訊 === */
+.hud-bottom-bar {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(640px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.hud-toast {
+  background: var(--bg-slate-strong);
+  border: 1px solid var(--border-jade);
+  border-radius: 10px;
+  padding: 6px 14px;
+  font-size: 12px;
+  color: #e2e8f0;
+  text-align: center;
+  backdrop-filter: blur(8px);
+}
+
+.hud-compass-strip {
+  background: var(--bg-slate);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 999px;
+  padding: 5px 14px;
+  font-size: 12px;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  backdrop-filter: blur(6px);
+}
+
+.hud-compass-strip strong {
+  color: var(--accent-jade);
+}
+
+/* === 觸控雙平台自適應控制 === */
+.touch-controls {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  display: none;
+}
+
+.touch-controls.active {
+  display: block;
+}
+
+.touch-joystick-zone {
+  position: absolute;
+  bottom: 26px;
+  left: 22px;
+  width: 118px;
+  height: 118px;
+  border-radius: 50%;
+  background: rgba(15, 23, 30, 0.45);
+  border: 1px solid rgba(125, 211, 252, 0.35);
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.touch-joystick-knob {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: rgba(56, 189, 248, 0.65);
+  transform: translate(-50%, -50%);
+}
+
+.touch-look-zone {
+  position: absolute;
+  top: 15%;
+  right: 0;
+  width: 50%;
+  height: 60%;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.touch-action-stack {
+  position: absolute;
+  bottom: 26px;
+  right: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+.touch-btn {
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  background: var(--bg-slate-strong);
+  border: 1px solid var(--border-gold);
+  color: #fef3c7;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+/* === 共鳴石台拼字面板 & 百岳自然人文圖鑑 Modal === */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(8, 14, 20, 0.68);
+  backdrop-filter: blur(8px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  pointer-events: auto;
+  z-index: 30;
+}
+
+.modal-backdrop.open {
+  display: flex;
+}
+
+.modal-panel {
+  width: min(760px, 100%);
+  max-height: min(86vh, 760px);
+  overflow-y: auto;
+  background: var(--bg-slate-strong);
+  border: 1px solid var(--border-jade);
+  border-radius: 16px;
+  padding: 18px 20px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+  padding-bottom: 12px;
+}
+
+.modal-header h2 {
+  font-size: 19px;
+  color: #f8fafc;
+}
+
+.modal-subtitle {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 3px;
+}
+
+.btn-close {
+  background: transparent;
+  color: var(--text-muted);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 8px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+.btn-close:hover {
+  color: #fff;
+  border-color: #fff;
+}
+
+/* === 石台拼字區 === */
+.slot-strip {
+  margin-top: 14px;
+  min-height: 54px;
+  padding: 10px 12px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(125, 211, 252, 0.28);
+  border-radius: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.slot-token {
+  background: rgba(56, 189, 248, 0.18);
+  border: 1px solid var(--accent-jade);
+  color: #f0f9ff;
+  border-radius: 8px;
+  padding: 6px 11px;
+  font-size: 18px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.syllable-preview-row {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.syllable-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.syllable-pill.valid {
+  background: rgba(52, 211, 153, 0.18);
+  border: 1px solid var(--accent-leaf);
+  color: #d1fae5;
+}
+
+.syllable-pill.invalid {
+  background: rgba(251, 113, 133, 0.18);
+  border: 1px solid var(--accent-warn);
+  color: #ffe4e6;
+}
+
+.pedestal-controls {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.btn-primary {
+  background: linear-gradient(135deg, #0284c7, #0ea5e9);
+  border: none;
+  color: #fff;
+  border-radius: 10px;
+  padding: 9px 18px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-primary:hover {
+  filter: brightness(1.1);
+}
+
+.btn-secondary {
+  background: rgba(30, 41, 59, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: var(--text-main);
+  border-radius: 10px;
+  padding: 8px 14px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.rune-palette-grid {
+  margin-top: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.rune-key-btn {
+  min-width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  background: rgba(30, 41, 59, 0.9);
+  border: 1px solid rgba(125, 211, 252, 0.34);
+  color: #f8fafc;
+  font-size: 18px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.1s, border-color 0.15s;
+}
+
+.rune-key-btn:hover {
+  border-color: var(--accent-gold);
+  transform: translateY(-1px);
+}
+
+.rune-key-btn.tone {
+  border-color: rgba(251, 191, 36, 0.5);
+  color: #fde68a;
+}
+
+.pedestal-feedback {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.55;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+/* === 百岳自然人文圖鑑 === */
+.codex-tabs {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.codex-tab {
+  background: rgba(30, 41, 59, 0.75);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  color: #cbd5e1;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.codex-tab.active {
+  background: rgba(56, 189, 248, 0.25);
+  border-color: var(--accent-jade);
+  color: #fff;
+  font-weight: 700;
+}
+
+.codex-list {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 10px;
+}
+
+.codex-card {
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.codex-card.unlocked {
+  border-color: rgba(52, 211, 153, 0.48);
+}
+
+.codex-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.codex-card-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.codex-card-alt {
+  font-size: 11px;
+  color: var(--accent-gold);
+}
+
+.codex-card-bopomofo {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--accent-jade);
+  font-weight: 600;
+}
+
+.codex-card-body {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: #cbd5e1;
+}
+
+/* === 初始歡迎遮罩（輕量一鍵入山） === */
+.start-banner {
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(circle at center, rgba(15, 28, 40, 0.62), rgba(7, 13, 19, 0.86));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  pointer-events: auto;
+  z-index: 40;
+}
+
+.start-card {
+  width: min(500px, 100%);
+  background: var(--bg-slate-strong);
+  border: 1px solid var(--border-jade);
+  border-radius: 18px;
+  padding: 24px 26px;
+  text-align: center;
+}
+
+.start-card h1 {
+  font-size: 26px;
+  letter-spacing: 0.08em;
+  color: #f8fafc;
+}
+
+.start-card .en-sub {
+  margin-top: 4px;
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  color: var(--accent-jade);
+  text-transform: uppercase;
+}
+
+.start-card p {
+  margin-top: 14px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: #cbd5e1;
+}
+
+.start-controls-hint {
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--text-muted);
+  background: rgba(30, 41, 59, 0.65);
+  border-radius: 10px;
+  padding: 9px 12px;
+}
+
+.start-card .btn-primary {
+  margin-top: 18px;
+  width: 100%;
+  padding: 12px;
+  font-size: 15px;
+}

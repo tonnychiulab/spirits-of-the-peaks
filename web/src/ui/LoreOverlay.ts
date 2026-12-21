@@ -1,0 +1,454 @@
+import {
+  CATEGORY_LABELS,
+  RUNE_PLACEMENTS,
+  TAIWAN_ECOLOGY_CATALOG,
+  type EcologyCategory,
+} from '../data/taiwan_ecology_catalog.ts';
+import {
+  MAX_PEDESTAL_SLOTS,
+  type GameState,
+  type GameStateSnapshot,
+  type PedestalId,
+} from '../core/GameState.ts';
+import type { WasmBridge } from '../core/WasmBridge.ts';
+
+export interface LoreOverlayCallbacks {
+  onStartJourney: () => void;
+  onResonateAttempt: () => void;
+  onToggleMute: () => boolean;
+  onToggleBloom: () => boolean;
+  onInteractClick: () => void;
+  onTouchMove: (forward: number, right: number) => void;
+  onTouchLook: (dx: number, dy: number) => void;
+  onTouchJump: () => void;
+}
+
+/**
+ * 低干擾探索 HUD、雙石台彈性拼字介面（即時 C++ 音節預覽）、
+ * 雙平台觸控搖桿層，以及五大主題《台灣百岳自然人文圖鑑》。
+ */
+export class LoreOverlay {
+  private readonly root: HTMLElement;
+  private readonly gameState: GameState;
+  private readonly wasm: WasmBridge;
+  private readonly callbacks: LoreOverlayCallbacks;
+
+  private altitudeEl!: HTMLElement;
+  private objectiveEl!: HTMLElement;
+  private promptEl!: HTMLButtonElement;
+  private toastEl!: HTMLElement;
+  private compassEl!: HTMLElement;
+  private muteBtn!: HTMLButtonElement;
+  private bloomBtn!: HTMLButtonElement;
+  private startBanner!: HTMLElement;
+  private pedestalModal!: HTMLElement;
+  private codexModal!: HTMLElement;
+
+  private activeCategory: EcologyCategory = 'landscape';
+
+  constructor(
+    root: HTMLElement,
+    gameState: GameState,
+    wasm: WasmBridge,
+    callbacks: LoreOverlayCallbacks,
+  ) {
+    this.root = root;
+    this.gameState = gameState;
+    this.wasm = wasm;
+    this.callbacks = callbacks;
+
+    this.buildShell();
+    this.setupTouchControls();
+    this.gameState.subscribe((snap) => this.renderState(snap));
+  }
+
+  private buildShell(): void {
+    this.root.innerHTML = `
+      <div class="hud-top-left">
+        <div class="hud-title-row">
+          <span class="hud-title">山靈印：百岳注音錄</span>
+          <span class="hud-altitude" id="hud-altitude">海拔 2,650m</span>
+        </div>
+        <div class="hud-objective" id="hud-objective"></div>
+        <div class="hud-actions">
+          <button class="hud-chip-btn" id="btn-codex" type="button">[Tab] 百岳圖鑑</button>
+          <button class="hud-chip-btn" id="btn-mute" type="button">[M] 音效：開</button>
+          <button class="hud-chip-btn" id="btn-bloom" type="button">[B] 輝光：開</button>
+        </div>
+      </div>
+
+      <div class="hud-crosshair" aria-hidden="true"></div>
+      <button class="hud-interact-prompt" id="hud-interact-prompt" type="button"></button>
+
+      <div class="hud-bottom-bar">
+        <div class="hud-toast" id="hud-toast"></div>
+        <div class="hud-compass-strip" id="hud-compass"></div>
+      </div>
+
+      <div class="touch-controls" id="touch-controls">
+        <div class="touch-joystick-zone" id="touch-joystick">
+          <div class="touch-joystick-knob" id="touch-knob"></div>
+        </div>
+        <div class="touch-look-zone" id="touch-look"></div>
+        <div class="touch-action-stack">
+          <button class="touch-btn" id="touch-interact" type="button">互動</button>
+          <button class="touch-btn" id="touch-jump" type="button">跳躍</button>
+        </div>
+      </div>
+
+      <div class="modal-backdrop" id="pedestal-modal" role="dialog" aria-modal="true"></div>
+      <div class="modal-backdrop" id="codex-modal" role="dialog" aria-modal="true"></div>
+
+      <div class="start-banner" id="start-banner">
+        <div class="start-card">
+          <h1>山靈印：百岳注音錄</h1>
+          <div class="en-sub">Spirits of the Peaks · Yushan 3,952m</div>
+          <p>
+            踏上台灣玉山主稜步道，穿梭鐵杉霧林、玉山箭竹坡與板岩碎石山徑，
+            拾取發光的立體注音石印。於風口「觀雲石台」與 3,952m「主峰印台」
+            排列注音、達成自然共鳴，見證雲海散開、中央山脈晨曦與台灣百岳動植物之美。
+          </p>
+          <div class="start-controls-hint">
+            桌機：點擊畫面鎖定視角 · WASD 移動 · Shift 加速 · Space 跳躍 · E 互動 · Tab 圖鑑<br />
+            手機 / 平板：左側搖桿移動 · 右側滑動視角 · 右下角按鈕跳躍與互動
+          </div>
+          <button class="btn-primary" id="btn-start-journey" type="button">啟程登玉山</button>
+        </div>
+      </div>
+    `;
+
+    this.altitudeEl = this.root.querySelector('#hud-altitude')!;
+    this.objectiveEl = this.root.querySelector('#hud-objective')!;
+    this.promptEl = this.root.querySelector('#hud-interact-prompt')!;
+    this.toastEl = this.root.querySelector('#hud-toast')!;
+    this.compassEl = this.root.querySelector('#hud-compass')!;
+    this.muteBtn = this.root.querySelector('#btn-mute')!;
+    this.bloomBtn = this.root.querySelector('#btn-bloom')!;
+    this.startBanner = this.root.querySelector('#start-banner')!;
+    this.pedestalModal = this.root.querySelector('#pedestal-modal')!;
+    this.codexModal = this.root.querySelector('#codex-modal')!;
+
+    this.root.querySelector('#btn-start-journey')!.addEventListener('click', () => {
+      this.startBanner.style.display = 'none';
+      this.callbacks.onStartJourney();
+    });
+
+    this.root.querySelector('#btn-codex')!.addEventListener('click', () => {
+      if (this.gameState.getSnapshot().phase === 'LORE_CODEX') {
+        this.gameState.closeOverlay();
+      } else {
+        this.gameState.openLoreCodex();
+      }
+    });
+
+    this.muteBtn.addEventListener('click', () => {
+      const muted = this.callbacks.onToggleMute();
+      this.muteBtn.textContent = muted ? '[M] 音效：關' : '[M] 音效：開';
+    });
+
+    this.bloomBtn.addEventListener('click', () => {
+      const enabled = this.callbacks.onToggleBloom();
+      this.bloomBtn.textContent = enabled ? '[B] 輝光：開' : '[B] 輝光：關';
+    });
+
+    this.promptEl.addEventListener('click', () => {
+      this.callbacks.onInteractClick();
+    });
+  }
+
+  private setupTouchControls(): void {
+    const isTouch =
+      'ontouchstart' in window ||
+      navigator.maxTouchPoints > 0 ||
+      window.matchMedia('(pointer: coarse)').matches;
+
+    const touchLayer = this.root.querySelector('#touch-controls') as HTMLElement;
+    if (!isTouch) return;
+    touchLayer.classList.add('active');
+
+    const joyZone = this.root.querySelector('#touch-joystick') as HTMLElement;
+    const knob = this.root.querySelector('#touch-knob') as HTMLElement;
+    const lookZone = this.root.querySelector('#touch-look') as HTMLElement;
+    const interactBtn = this.root.querySelector('#touch-interact') as HTMLButtonElement;
+    const jumpBtn = this.root.querySelector('#touch-jump') as HTMLButtonElement;
+
+    let joyTouchId: number | null = null;
+    const radius = 44;
+
+    const updateJoy = (clientX: number, clientY: number) => {
+      const rect = joyZone.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      let dx = clientX - cx;
+      let dy = clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > radius) {
+        dx = (dx / dist) * radius;
+        dy = (dy / dist) * radius;
+      }
+      knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+      this.callbacks.onTouchMove(-dy / radius, dx / radius);
+    };
+
+    joyZone.addEventListener('touchstart', (e) => {
+      const t = e.changedTouches[0];
+      if (!t) return;
+      joyTouchId = t.identifier;
+      updateJoy(t.clientX, t.clientY);
+    });
+
+    joyZone.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      for (const t of Array.from(e.changedTouches)) {
+        if (t.identifier === joyTouchId) {
+          updateJoy(t.clientX, t.clientY);
+        }
+      }
+    });
+
+    const resetJoy = () => {
+      joyTouchId = null;
+      knob.style.transform = 'translate(-50%, -50%)';
+      this.callbacks.onTouchMove(0, 0);
+    };
+    joyZone.addEventListener('touchend', resetJoy);
+    joyZone.addEventListener('touchcancel', resetJoy);
+
+    let lookTouchId: number | null = null;
+    let lastLookX = 0;
+    let lastLookY = 0;
+
+    lookZone.addEventListener('touchstart', (e) => {
+      const t = e.changedTouches[0];
+      if (!t) return;
+      lookTouchId = t.identifier;
+      lastLookX = t.clientX;
+      lastLookY = t.clientY;
+    });
+
+    lookZone.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      for (const t of Array.from(e.changedTouches)) {
+        if (t.identifier === lookTouchId) {
+          this.callbacks.onTouchLook(t.clientX - lastLookX, t.clientY - lastLookY);
+          lastLookX = t.clientX;
+          lastLookY = t.clientY;
+        }
+      }
+    });
+
+    const resetLook = () => {
+      lookTouchId = null;
+    };
+    lookZone.addEventListener('touchend', resetLook);
+    lookZone.addEventListener('touchcancel', resetLook);
+
+    interactBtn.addEventListener('click', () => this.callbacks.onInteractClick());
+    jumpBtn.addEventListener('click', () => this.callbacks.onTouchJump());
+  }
+
+  updateAltitude(meters: number): void {
+    this.altitudeEl.textContent = `海拔 ${meters.toLocaleString()}m`;
+  }
+
+  setInteractPrompt(text: string | null): void {
+    if (text) {
+      this.promptEl.textContent = text;
+      this.promptEl.classList.add('visible');
+    } else {
+      this.promptEl.classList.remove('visible');
+    }
+  }
+
+  private renderState(snap: Readonly<GameStateSnapshot>): void {
+    this.objectiveEl.textContent = this.gameState.getCurrentObjectiveText();
+    this.toastEl.textContent = snap.lastFeedback;
+
+    const runeLabel = snap.allRunesAwakened
+      ? `全印覺醒（完整 41 符）`
+      : `已收錄 ${snap.collectedRunes.length} / ${RUNE_PLACEMENTS.length} 顆石印`;
+    this.compassEl.innerHTML = `
+      <span>山靈印羅盤：<strong>${runeLabel}</strong></span>
+      <span>·</span>
+      <span>百岳圖鑑：<strong>${snap.unlockedLoreIds.length} / ${TAIWAN_ECOLOGY_CATALOG.length}</strong></span>
+    `;
+
+    if (snap.phase === 'PEDESTAL_PUZZLE') {
+      this.pedestalModal.classList.add('open');
+      this.codexModal.classList.remove('open');
+      this.renderPedestalModal(snap);
+    } else if (snap.phase === 'LORE_CODEX') {
+      this.codexModal.classList.add('open');
+      this.pedestalModal.classList.remove('open');
+      this.renderCodexModal(snap);
+    } else {
+      this.pedestalModal.classList.remove('open');
+      this.codexModal.classList.remove('open');
+    }
+  }
+
+  private renderPedestalModal(snap: Readonly<GameStateSnapshot>): void {
+    const pedestalTitleMap: Record<PedestalId, { title: string; sub: string }> = {
+      overlook: {
+        title: '風口・觀雲石台',
+        sub: '點選已收錄的注音石印依序排入石槽（不消耗、一聲免填調號），與玉山雲海或百岳物種共鳴。',
+      },
+      summit: {
+        title: '玉山主峰・3,952m 主峰印台',
+        sub: '佇立東北亞第一高峰石碑旁，排列注音凝印共鳴（支援 2～4 字詞彙，上限 12 符）。',
+      },
+    };
+    const info = pedestalTitleMap[snap.activePedestal ?? 'overlook'];
+    const previewSyllables = this.wasm.normalizeToSyllables(snap.pedestalSlots);
+
+    const previewHtml =
+      previewSyllables.length === 0
+        ? `<span>即時音節預覽：請點選下方注音石印排列組合（例如 ㄩ ㄣ ˊ ㄏ ㄞ ˇ）</span>`
+        : `<span>即時音節預覽：</span>` +
+          previewSyllables
+            .map((syl) => {
+              const ok = this.wasm.isValidMandarinSyllable(syl);
+              return `<span class="syllable-pill ${ok ? 'valid' : 'invalid'}">${syl}</span>`;
+            })
+            .join('');
+
+    const slotHtml =
+      snap.pedestalSlots.length === 0
+        ? `<span style="color:#64748b;font-size:13px;">石槽空置中（上限 ${MAX_PEDESTAL_SLOTS} 符，點擊已填入符號可單獨移除）</span>`
+        : snap.pedestalSlots
+            .map(
+              (tok, i) =>
+                `<button class="slot-token" data-slot-idx="${i}" type="button" title="點擊移除">${tok}</button>`,
+            )
+            .join('');
+
+    const toneSet = new Set(['ˊ', 'ˇ', 'ˋ', '˙']);
+    const paletteHtml =
+      snap.collectedRunes.length === 0
+        ? `<span style="color:#94a3b8;font-size:13px;">尚未拾取任何注音石印，請先沿玉山步道收集發光石印。</span>`
+        : snap.collectedRunes
+            .map(
+              (sym) =>
+                `<button class="rune-key-btn ${toneSet.has(sym) ? 'tone' : ''}" data-rune-sym="${sym}" type="button">${sym}</button>`,
+            )
+            .join('');
+
+    this.pedestalModal.innerHTML = `
+      <div class="modal-panel">
+        <div class="modal-header">
+          <div>
+            <h2>${info.title}</h2>
+            <div class="modal-subtitle">${info.sub}</div>
+          </div>
+          <button class="btn-close" id="btn-close-pedestal" type="button">返回山林 (Esc)</button>
+        </div>
+
+        <div class="slot-strip">${slotHtml}</div>
+        <div class="syllable-preview-row">${previewHtml}</div>
+
+        <div class="pedestal-controls">
+          <button class="btn-primary" id="btn-resonate" type="button">凝印共鳴</button>
+          <button class="btn-secondary" id="btn-backspace" type="button">退格</button>
+          <button class="btn-secondary" id="btn-clear-slots" type="button">清空石槽</button>
+          <button class="btn-secondary" id="btn-open-codex-from-pedestal" type="button">查閱百岳線索</button>
+        </div>
+
+        <div class="rune-palette-grid">${paletteHtml}</div>
+        <div class="pedestal-feedback">${snap.lastFeedback}</div>
+      </div>
+    `;
+
+    this.pedestalModal.querySelector('#btn-close-pedestal')!.addEventListener('click', () => {
+      this.gameState.closeOverlay();
+    });
+    this.pedestalModal.querySelector('#btn-resonate')!.addEventListener('click', () => {
+      this.callbacks.onResonateAttempt();
+    });
+    this.pedestalModal.querySelector('#btn-backspace')!.addEventListener('click', () => {
+      this.gameState.removeLastSlotSymbol();
+    });
+    this.pedestalModal.querySelector('#btn-clear-slots')!.addEventListener('click', () => {
+      this.gameState.clearSlots();
+    });
+    this.pedestalModal
+      .querySelector('#btn-open-codex-from-pedestal')!
+      .addEventListener('click', () => {
+        this.gameState.openLoreCodex();
+      });
+
+    this.pedestalModal.querySelectorAll<HTMLButtonElement>('[data-rune-sym]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const sym = btn.dataset.runeSym;
+        if (sym) this.gameState.appendSlotSymbol(sym);
+      });
+    });
+
+    this.pedestalModal.querySelectorAll<HTMLButtonElement>('[data-slot-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.slotIdx);
+        if (!Number.isNaN(idx)) this.gameState.removeSlotAt(idx);
+      });
+    });
+  }
+
+  private renderCodexModal(snap: Readonly<GameStateSnapshot>): void {
+    const unlockedSet = new Set(snap.unlockedLoreIds);
+    const categories = Object.keys(CATEGORY_LABELS) as EcologyCategory[];
+
+    const tabsHtml = categories
+      .map((cat) => {
+        const entries = TAIWAN_ECOLOGY_CATALOG.filter((e) => e.category === cat);
+        const count = entries.filter((e) => unlockedSet.has(e.id)).length;
+        return `<button class="codex-tab ${cat === this.activeCategory ? 'active' : ''}" data-cat="${cat}" type="button">${CATEGORY_LABELS[cat]} (${count}/${entries.length})</button>`;
+      })
+      .join('');
+
+    const listEntries = TAIWAN_ECOLOGY_CATALOG.filter((e) => e.category === this.activeCategory);
+    const cardsHtml = listEntries
+      .map((entry) => {
+        const isUnlocked = unlockedSet.has(entry.id);
+        return `
+          <div class="codex-card ${isUnlocked ? 'unlocked' : ''}">
+            <div class="codex-card-head">
+              <span class="codex-card-title">${isUnlocked ? entry.name : '未收錄山林印記'}</span>
+              <span class="codex-card-alt">${entry.altitudeBand}</span>
+            </div>
+            <div class="codex-card-bopomofo">
+              ${isUnlocked ? `注音：${entry.bopomofoDisplay}` : '於共鳴石台拼出對應注音即可收錄'}
+            </div>
+            <div class="codex-card-body">
+              ${isUnlocked ? entry.loreText : `線索：${entry.hint}`}
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    this.codexModal.innerHTML = `
+      <div class="modal-panel">
+        <div class="modal-header">
+          <div>
+            <h2>台灣百岳自然人文圖鑑 — 第一章：玉山主峰篇</h2>
+            <div class="modal-subtitle">
+              已收錄 ${snap.unlockedLoreIds.length} / ${TAIWAN_ECOLOGY_CATALOG.length} 篇（登頂玉山主峰完成「ㄩˋ ㄕㄢ」共鳴後，將解鎖完整 41 符全印覺醒）
+            </div>
+          </div>
+          <button class="btn-close" id="btn-close-codex" type="button">返回山林 (Esc)</button>
+        </div>
+        <div class="codex-tabs">${tabsHtml}</div>
+        <div class="codex-list">${cardsHtml}</div>
+      </div>
+    `;
+
+    this.codexModal.querySelector('#btn-close-codex')!.addEventListener('click', () => {
+      this.gameState.closeOverlay();
+    });
+
+    this.codexModal.querySelectorAll<HTMLButtonElement>('[data-cat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.activeCategory = btn.dataset.cat as EcologyCategory;
+        this.renderCodexModal(this.gameState.getSnapshot());
+      });
+    });
+  }
+}

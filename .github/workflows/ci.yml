@@ -1,0 +1,44 @@
+name: CI — Build & Verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run C++20 native core unit tests
+        run: |
+          g++ -std=c++20 -O2 -Wall -Wextra -Icpp/include \
+            cpp/src/terrain_gen.cpp cpp/src/bopomofo_trie.cpp cpp/tests/test_core.cpp \
+            -o /tmp/spirits_core_test
+          /tmp/spirits_core_test
+
+      - name: Setup Emscripten SDK
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: latest
+
+      - name: Build C++20 WebAssembly core
+        run: bash cpp/build.sh
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: Run unified verification suite
+        working-directory: web
+        run: npm run verify

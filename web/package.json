@@ -1,0 +1,24 @@
+{
+  "name": "spirits-of-the-peaks-web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:cpp": "g++ -std=c++20 -O2 -Wall -Wextra -I../cpp/include ../cpp/src/terrain_gen.cpp ../cpp/src/bopomofo_trie.cpp ../cpp/tests/test_core.cpp -o /tmp/spirits_core_test && /tmp/spirits_core_test",
+    "verify": "npm run test:cpp && npm run typecheck && npm run test && npm run build && node scripts/verify_assets.mjs"
+  },
+  "dependencies": {
+    "three": "^0.174.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.174.0",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0",
+    "vitest": "^3.0.9"
+  }
+}
