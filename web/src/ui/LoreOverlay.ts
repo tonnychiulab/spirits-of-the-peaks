@@ -10,6 +10,7 @@ import {
   type GameStateSnapshot,
   type PedestalId,
 } from '../core/GameState.ts';
+import { bopomofoToKeyLabel } from '../core/BopomofoKeyboard.ts';
 import type { WasmBridge } from '../core/WasmBridge.ts';
 
 export interface LoreOverlayCallbacks {
@@ -17,6 +18,7 @@ export interface LoreOverlayCallbacks {
   onResonateAttempt: () => void;
   onToggleMute: () => boolean;
   onToggleBloom: () => boolean;
+  onToggleKeyHints: () => boolean;
   onToggleTravelMode: () => 'motorcycle' | 'walking';
   onToggleCameraMode: () => 'third_person' | 'first_person';
   onRescueToRoad: () => void;
@@ -44,6 +46,7 @@ export class LoreOverlay {
   private compassEl!: HTMLElement;
   private muteBtn!: HTMLButtonElement;
   private bloomBtn!: HTMLButtonElement;
+  private keyHintBtn!: HTMLButtonElement;
   private travelBtn!: HTMLButtonElement;
   private camBtn!: HTMLButtonElement;
   private startBanner!: HTMLElement;
@@ -51,6 +54,7 @@ export class LoreOverlay {
   private codexModal!: HTMLElement;
 
   private activeCategory: EcologyCategory = 'landscape';
+  private showKeyHints = false;
 
   constructor(
     root: HTMLElement,
@@ -78,12 +82,13 @@ export class LoreOverlay {
         <div class="hud-objective" id="hud-region" style="color:#7dd3fc;font-weight:600;margin-top:3px;">太魯閣・立霧溪峽谷車道</div>
         <div class="hud-objective" id="hud-objective"></div>
         <div class="hud-actions">
-          <button class="hud-chip-btn" id="btn-travel" type="button">[R] 騎車中</button>
-          <button class="hud-chip-btn" id="btn-cam" type="button">[V] 第三人稱</button>
-          <button class="hud-chip-btn" id="btn-rescue" type="button">[H] 回到路面</button>
+          <button class="hud-chip-btn" id="btn-travel" type="button">[Alt+R] 騎車中</button>
+          <button class="hud-chip-btn" id="btn-cam" type="button">[Alt+V] 第三人稱</button>
+          <button class="hud-chip-btn" id="btn-rescue" type="button">[Alt+H] 回到路面</button>
+          <button class="hud-chip-btn" id="btn-keyhints" type="button">鍵位提示：關</button>
           <button class="hud-chip-btn" id="btn-codex" type="button">[Tab] 百岳圖鑑</button>
-          <button class="hud-chip-btn" id="btn-mute" type="button">[M] 音效：開</button>
-          <button class="hud-chip-btn" id="btn-bloom" type="button">[B] 輝光：開</button>
+          <button class="hud-chip-btn" id="btn-mute" type="button">[Alt+M] 音效：開</button>
+          <button class="hud-chip-btn" id="btn-bloom" type="button">[Alt+B] 輝光：開</button>
         </div>
       </div>
 
@@ -121,8 +126,8 @@ export class LoreOverlay {
             於共鳴石台拼出台灣百岳地景與 27 種高山動植物自然圖鑑。
           </p>
           <div class="start-controls-hint">
-            桌機：WASD 駕駛／移動 · Shift 加速 · R 切換騎車／徒步 · V 切換第三／第一人稱 · E 互動 · Tab 圖鑑<br />
-            手機 / 平板：左側搖桿駕駛／移動 · 右側滑動視角 · 右下角切換騎步、跳躍與互動
+            桌機：方向鍵 ↑↓←→ 駕駛／徒步 · Shift 加速 · Space 跳躍 · <strong>直接敲台灣大千注音收錄石印＆石台盲打（免切輸入法、免按 E）</strong> · Enter 開石台／凝印 · Alt+R 騎步 · Alt+V 視角 · Alt+H 回路面<br />
+            手機 / 平板：左側搖桿駕駛／移動 · 右側滑動視角 · 右下角切換騎步、回路面、跳躍與互動
           </div>
           <button class="btn-primary" id="btn-start-journey" type="button">啟程巡山</button>
         </div>
@@ -137,6 +142,7 @@ export class LoreOverlay {
     this.compassEl = this.root.querySelector('#hud-compass')!;
     this.muteBtn = this.root.querySelector('#btn-mute')!;
     this.bloomBtn = this.root.querySelector('#btn-bloom')!;
+    this.keyHintBtn = this.root.querySelector('#btn-keyhints')!;
     this.travelBtn = this.root.querySelector('#btn-travel')!;
     this.camBtn = this.root.querySelector('#btn-cam')!;
     this.startBanner = this.root.querySelector('#start-banner')!;
@@ -172,12 +178,18 @@ export class LoreOverlay {
 
     this.muteBtn.addEventListener('click', () => {
       const muted = this.callbacks.onToggleMute();
-      this.muteBtn.textContent = muted ? '[M] 音效：關' : '[M] 音效：開';
+      this.muteBtn.textContent = muted ? '[Alt+M] 音效：關' : '[Alt+M] 音效：開';
     });
 
     this.bloomBtn.addEventListener('click', () => {
       const enabled = this.callbacks.onToggleBloom();
-      this.bloomBtn.textContent = enabled ? '[B] 輝光：開' : '[B] 輝光：關';
+      this.bloomBtn.textContent = enabled ? '[Alt+B] 輝光：開' : '[Alt+B] 輝光：關';
+    });
+
+    this.keyHintBtn.addEventListener('click', () => {
+      this.showKeyHints = this.callbacks.onToggleKeyHints();
+      this.keyHintBtn.textContent = this.showKeyHints ? '鍵位提示：開' : '鍵位提示：關';
+      this.renderState(this.gameState.getSnapshot());
     });
 
     this.promptEl.addEventListener('click', () => {
@@ -293,10 +305,10 @@ export class LoreOverlay {
 
   syncModeButtons(travel?: 'motorcycle' | 'walking', cam?: 'third_person' | 'first_person'): void {
     if (travel) {
-      this.travelBtn.textContent = travel === 'motorcycle' ? '[R] 騎車中' : '[R] 徒步中';
+      this.travelBtn.textContent = travel === 'motorcycle' ? '[Alt+R] 騎車中' : '[Alt+R] 徒步中';
     }
     if (cam) {
-      this.camBtn.textContent = cam === 'third_person' ? '[V] 第三人稱' : '[V] 第一人稱';
+      this.camBtn.textContent = cam === 'third_person' ? '[Alt+V] 第三人稱' : '[Alt+V] 第一人稱';
     }
   }
 
@@ -382,12 +394,14 @@ export class LoreOverlay {
     const toneSet = new Set(['ˊ', 'ˇ', 'ˋ', '˙']);
     const paletteHtml =
       snap.collectedRunes.length === 0
-        ? `<span style="color:#94a3b8;font-size:13px;">尚未拾取任何注音石印，請先沿玉山步道收集發光石印。</span>`
+        ? `<span style="color:#94a3b8;font-size:13px;">尚未拾取任何注音石印，請先沿山徑敲擊注音收錄發光石印。</span>`
         : snap.collectedRunes
-            .map(
-              (sym) =>
-                `<button class="rune-key-btn ${toneSet.has(sym) ? 'tone' : ''}" data-rune-sym="${sym}" type="button">${sym}</button>`,
-            )
+            .map((sym) => {
+              const hintTag = this.showKeyHints
+                ? `<span style="font-size:10px;opacity:0.65;margin-left:2px;">${bopomofoToKeyLabel(sym)}</span>`
+                : '';
+              return `<button class="rune-key-btn ${toneSet.has(sym) ? 'tone' : ''}" data-rune-sym="${sym}" type="button">${sym}${hintTag}</button>`;
+            })
             .join('');
 
     this.pedestalModal.innerHTML = `
@@ -404,8 +418,8 @@ export class LoreOverlay {
         <div class="syllable-preview-row">${previewHtml}</div>
 
         <div class="pedestal-controls">
-          <button class="btn-primary" id="btn-resonate" type="button">凝印共鳴</button>
-          <button class="btn-secondary" id="btn-backspace" type="button">退格</button>
+          <button class="btn-primary" id="btn-resonate" type="button">凝印共鳴 (Enter)</button>
+          <button class="btn-secondary" id="btn-backspace" type="button">退格 (Backspace)</button>
           <button class="btn-secondary" id="btn-clear-slots" type="button">清空石槽</button>
           <button class="btn-secondary" id="btn-open-codex-from-pedestal" type="button">查閱百岳線索</button>
         </div>

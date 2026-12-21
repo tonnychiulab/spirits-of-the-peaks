@@ -118,15 +118,37 @@ export class PlayerController {
 
   private handleKeyDown = (e: KeyboardEvent): void => {
     if (!this.inputEnabled) return;
+
+    // Alt 組合鍵專屬功能切換（零注音衝突、零瀏覽器 F1/F3 熱鍵衝突）
+    if (e.altKey) {
+      if (e.code === 'KeyR') {
+        e.preventDefault();
+        this.toggleTravelMode();
+      } else if (e.code === 'KeyV') {
+        e.preventDefault();
+        this.toggleCameraMode();
+      } else if (e.code === 'KeyH') {
+        e.preventDefault();
+        this.rescueToSafeRoad('手動返回最近的安全車道／步道。');
+      }
+      return;
+    }
+
+    // 防止方向鍵與空白鍵捲動頁面
+    if (
+      e.code === 'ArrowUp' ||
+      e.code === 'ArrowDown' ||
+      e.code === 'ArrowLeft' ||
+      e.code === 'ArrowRight' ||
+      e.code === 'Space'
+    ) {
+      e.preventDefault();
+    }
+
     this.keys.add(e.code);
-    if (e.code === 'KeyE') {
+    if (e.code === 'Enter') {
+      e.preventDefault();
       this.onInteractPressed();
-    } else if (e.code === 'KeyR') {
-      this.toggleTravelMode();
-    } else if (e.code === 'KeyV') {
-      this.toggleCameraMode();
-    } else if (e.code === 'KeyH') {
-      this.rescueToSafeRoad('手動返回最近的安全車道／步道。');
     }
   };
 
@@ -255,10 +277,11 @@ export class PlayerController {
     let forward = this.touchMove.forward;
     let right = this.touchMove.right;
 
-    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) forward += 1;
-    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) forward -= 1;
-    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) right += 1;
-    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) right -= 1;
+    // 全面改用方向鍵專屬移動，將整個主鍵盤 100% 解放給台灣大千注音盲打！
+    if (this.keys.has('ArrowUp')) forward += 1;
+    if (this.keys.has('ArrowDown')) forward -= 1;
+    if (this.keys.has('ArrowRight')) right += 1;
+    if (this.keys.has('ArrowLeft')) right -= 1;
 
     const len = Math.hypot(forward, right);
     if (len > 1) {
@@ -313,12 +336,13 @@ export class PlayerController {
         const forwardVec = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
         moveDelta.addScaledVector(forwardVec, this.currentSpeed * safeDt);
       } else {
+        // 徒步探索模式：方向鍵 ↑↓ 前進後退、←→ 平滑左右轉身（單手方向鍵即可順走，左手空出來隨時盲打注音！）
+        if (Math.abs(input.right) > 0.01) {
+          this.yaw -= input.right * 2.15 * safeDt;
+        }
         const speed = input.sprint ? this.walkSprintSpeed : this.walkSpeed;
         const forwardVec = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
-        const rightVec = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
-        moveDelta
-          .addScaledVector(forwardVec, input.forward * speed * safeDt)
-          .addScaledVector(rightVec, input.right * speed * safeDt);
+        moveDelta.addScaledVector(forwardVec, input.forward * speed * safeDt);
         this.currentSpeed = Math.hypot(moveDelta.x, moveDelta.z) / Math.max(1e-4, safeDt);
       }
 

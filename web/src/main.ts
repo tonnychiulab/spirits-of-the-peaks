@@ -5,6 +5,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import './style.css';
 import { DEFAULT_TERRAIN_CONFIG, WasmBridge } from './core/WasmBridge.ts';
 import { GameState } from './core/GameState.ts';
+import { bopomofoToKeyLabel, codeToBopomofo } from './core/BopomofoKeyboard.ts';
 import { MountainMesh } from './world/MountainMesh.ts';
 import { RiverStream } from './world/RiverStream.ts';
 import { AlpineFlora } from './world/AlpineFlora.ts';
@@ -101,7 +102,13 @@ async function bootstrap(): Promise<void> {
   const spawnPos = new THREE.Vector3(spawnWp?.x ?? 22, spawnWp?.y ?? 24, spawnWp?.z ?? 265);
 
   let currentInteractAction: (() => void) | null = null;
+  let nearestTargetRuneSymbol: string | null = null;
+  let showKeyHints = false;
   let overlayRef: LoreOverlay | null = null;
+  const isTouchDevice =
+    'ontouchstart' in window ||
+    navigator.maxTouchPoints > 0 ||
+    window.matchMedia('(pointer: coarse)').matches;
 
   const player = new PlayerController({
     camera,
@@ -163,6 +170,10 @@ async function bootstrap(): Promise<void> {
       bloomEnabled = !bloomEnabled;
       return bloomEnabled;
     },
+    onToggleKeyHints: () => {
+      showKeyHints = !showKeyHints;
+      return showKeyHints;
+    },
     onToggleTravelMode: () => player.toggleTravelMode(),
     onToggleCameraMode: () => player.toggleCameraMode(),
     onRescueToRoad: () => player.rescueToSafeRoad('已一鍵平安返回最近的安全車道／步道。'),
@@ -195,28 +206,100 @@ async function bootstrap(): Promise<void> {
     }
   });
 
+  // 全域鍵盤監聽：Tab 圖鑑、Esc 返回、Alt+M/B 系統開關、全鍵盤台灣大千注音盲打（山徑收錄 & 石台直打）
   window.addEventListener('keydown', (e) => {
+    const startBanner = document.querySelector<HTMLElement>('#start-banner');
+    if (startBanner && startBanner.style.display !== 'none') return;
+
+    const snap = gameState.getSnapshot();
+
     if (e.code === 'Tab') {
       e.preventDefault();
-      if (gameState.getSnapshot().phase === 'LORE_CODEX') {
+      if (snap.phase === 'LORE_CODEX') {
         gameState.closeOverlay();
       } else {
         gameState.openLoreCodex();
       }
-    } else if (e.code === 'Escape') {
-      if (gameState.getSnapshot().phase !== 'EXPLORING') {
+      return;
+    }
+
+    if (e.code === 'Escape') {
+      if (snap.phase !== 'EXPLORING') {
         gameState.closeOverlay();
       }
-    } else if (e.code === 'KeyM' && gameState.getSnapshot().phase === 'EXPLORING') {
-      synth.unlock();
-      const next = !synth.isMuted();
-      synth.setMuted(next);
-      const btn = document.querySelector('#btn-mute');
-      if (btn) btn.textContent = next ? '[M] 音效：關' : '[M] 音效：開';
-    } else if (e.code === 'KeyB' && gameState.getSnapshot().phase === 'EXPLORING') {
-      bloomEnabled = !bloomEnabled;
-      const btn = document.querySelector('#btn-bloom');
-      if (btn) btn.textContent = bloomEnabled ? '[B] 輝光：開' : '[B] 輝光：關';
+      return;
+    }
+
+    if (e.altKey) {
+      if (e.code === 'KeyM') {
+        e.preventDefault();
+        synth.unlock();
+        const next = !synth.isMuted();
+        synth.setMuted(next);
+        const btn = document.querySelector('#btn-mute');
+        if (btn) btn.textContent = next ? '[Alt+M] 音效：關' : '[Alt+M] 音效：開';
+      } else if (e.code === 'KeyB') {
+        e.preventDefault();
+        bloomEnabled = !bloomEnabled;
+        const btn = document.querySelector('#btn-bloom');
+        if (btn) btn.textContent = bloomEnabled ? '[Alt+B] 輝光：開' : '[Alt+B] 輝光：關';
+      }
+      return;
+    }
+
+    if (e.ctrlKey || e.metaKey) return;
+
+    // 1. 共鳴石台模式：直接實體大千鍵盤盲打注音 + Backspace 退格 + Enter 凝印共鳴（嚴格尋印制）
+    if (snap.phase === 'PEDESTAL_PUZZLE') {
+      if (e.code === 'Backspace') {
+        e.preventDefault();
+        gameState.removeLastSlotSymbol();
+        return;
+      }
+      if (e.code === 'Enter') {
+        e.preventDefault();
+        handleResonateAttempt();
+        return;
+      }
+      const typedSymbol = codeToBopomofo(e.code);
+      if (typedSymbol) {
+        e.preventDefault();
+        if (gameState.hasRune(typedSymbol)) {
+          if (gameState.appendSlotSymbol(typedSymbol)) {
+            synth.playRunePickup();
+          }
+        } else {
+          synth.playInvalidTone();
+          const fb = document.querySelector('.pedestal-feedback');
+          if (fb) {
+            fb.textContent = `尚未收錄注音「${typedSymbol}」，請先於山林拾取或登頂玉山 3,952m 觸發全印覺醒！`;
+          }
+        }
+      }
+      return;
+    }
+
+    // 2. 山林探索模式：靠近發光石印時直接敲出台灣大千注音鍵收錄（免按 E、免切系統輸入法！）
+    if (snap.phase === 'EXPLORING' && nearestTargetRuneSymbol) {
+      const typedSymbol = codeToBopomofo(e.code);
+      if (typedSymbol) {
+        e.preventDefault();
+        if (typedSymbol === nearestTargetRuneSymbol) {
+          if (runeManager.markCollected(nearestTargetRuneSymbol)) {
+            gameState.collectRune(nearestTargetRuneSymbol);
+            synth.playRunePickup();
+            nearestTargetRuneSymbol = null;
+          }
+        } else {
+          synth.playInvalidTone();
+          const hintText = showKeyHints
+            ? `（鍵位 ${bopomofoToKeyLabel(nearestTargetRuneSymbol)}）`
+            : '';
+          overlay.showNotice(
+            `你剛敲了注音「${typedSymbol}」——這顆發光石印是「${nearestTargetRuneSymbol}」${hintText}，再試一次！`,
+          );
+        }
+      }
     }
   });
 
@@ -270,19 +353,34 @@ async function bootstrap(): Promise<void> {
     synth.update(elapsed, altRatio, riverProx, player.getTravelMode() === 'motorcycle', speedMs);
 
     if (gameState.getSnapshot().phase === 'EXPLORING') {
-      const nearRune = runeManager.findNearestUncollected(player.position, 6.2);
+      const nearRune = runeManager.findNearestUncollected(player.position, 6.8);
       if (nearRune) {
-        overlay.setInteractPrompt(`[E] 拾取注音石印「${nearRune.spec.symbol}」`);
-        currentInteractAction = () => {
-          if (runeManager.markCollected(nearRune.spec.symbol)) {
-            gameState.collectRune(nearRune.spec.symbol);
-            synth.playRunePickup();
-          }
-        };
+        nearestTargetRuneSymbol = nearRune.spec.symbol;
+        if (isTouchDevice) {
+          overlay.setInteractPrompt(`點擊收錄注音石印「${nearRune.spec.symbol}」`);
+          currentInteractAction = () => {
+            if (runeManager.markCollected(nearRune.spec.symbol)) {
+              gameState.collectRune(nearRune.spec.symbol);
+              synth.playRunePickup();
+              nearestTargetRuneSymbol = null;
+            }
+          };
+        } else {
+          const hintSuffix = showKeyHints
+            ? ` [鍵位 ${bopomofoToKeyLabel(nearRune.spec.symbol)}]`
+            : '';
+          overlay.setInteractPrompt(`請直接敲出注音「${nearRune.spec.symbol}」${hintSuffix} 收錄石印`);
+          currentInteractAction = null;
+        }
       } else {
-        const nearPedestal = pedestalManager.findNearbyPedestal(player.position, 8.5);
+        nearestTargetRuneSymbol = null;
+        const nearPedestal = pedestalManager.findNearbyPedestal(player.position, 8.8);
         if (nearPedestal) {
-          overlay.setInteractPrompt(`[E] 開啟「${nearPedestal.title}」`);
+          overlay.setInteractPrompt(
+            isTouchDevice
+              ? `點擊開啟「${nearPedestal.title}」`
+              : `按 [Enter] 開啟「${nearPedestal.title}」盲打凝印`,
+          );
           currentInteractAction = () => {
             gameState.openPedestal(nearPedestal.id);
           };
@@ -292,6 +390,7 @@ async function bootstrap(): Promise<void> {
         }
       }
     } else {
+      nearestTargetRuneSymbol = null;
       overlay.setInteractPrompt(null);
       currentInteractAction = null;
     }

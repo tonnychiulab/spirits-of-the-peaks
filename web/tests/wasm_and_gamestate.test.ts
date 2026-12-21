@@ -2,6 +2,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WasmBridge } from '../src/core/WasmBridge.ts';
 import { GameState } from '../src/core/GameState.ts';
 import {
+  bopomofoToKeyLabel,
+  codeToBopomofo,
+  DAQIAN_CODE_MAP,
+} from '../src/core/BopomofoKeyboard.ts';
+import {
   ALL_BOPOMOFO_SYMBOLS,
   RUNE_PLACEMENTS,
   TAIWAN_ECOLOGY_CATALOG,
@@ -148,5 +153,35 @@ describe('Spirits of the Peaks — C++20 Wasm Core & Taiwan Ecology Integration'
     expect(finalSnap.unlockedLoreIds).toContain('cloud_sea');
     expect(finalSnap.unlockedLoreIds).toContain('sunrise');
     expect(finalSnap.unlockedLoreIds).toContain('jade_peak');
+  });
+
+  it('maps all 41 Taiwan Daqian bopomofo hardware keys accurately without arrow-key collision', () => {
+    expect(Object.keys(DAQIAN_CODE_MAP).length).toBe(ALL_BOPOMOFO_SYMBOLS.length);
+
+    // 確認所有 41 個注音與聲調皆有對應的大千鍵位標籤
+    for (const sym of ALL_BOPOMOFO_SYMBOLS) {
+      expect(bopomofoToKeyLabel(sym), `Missing Daqian key for ${sym}`).not.toBe('');
+    }
+
+    // 確認方向鍵與 Enter/Space 絕不會被誤判為注音鍵
+    expect(codeToBopomofo('ArrowUp')).toBeNull();
+    expect(codeToBopomofo('ArrowDown')).toBeNull();
+    expect(codeToBopomofo('ArrowLeft')).toBeNull();
+    expect(codeToBopomofo('ArrowRight')).toBeNull();
+    expect(codeToBopomofo('Enter')).toBeNull();
+    expect(codeToBopomofo('Space')).toBeNull();
+
+    // 模擬玩家在石台純用實體大千鍵盤盲打「玉山」(M 4 G 0) 與「雲海」(M P 6 C 9 3)
+    const yushanKeys = ['KeyM', 'Digit4', 'KeyG', 'Digit0'].map((c) => codeToBopomofo(c)!);
+    const yushanRes = bridge.evaluateSequence(yushanKeys);
+    expect(yushanRes.isResonanceTriggered).toBe(true);
+    expect(yushanRes.actionCode).toBe('AWAKEN_JADE_PEAK');
+
+    const cloudKeys = ['KeyM', 'KeyP', 'Digit6', 'KeyC', 'Digit9', 'Digit3'].map(
+      (c) => codeToBopomofo(c)!,
+    );
+    const cloudRes = bridge.evaluateSequence(cloudKeys);
+    expect(cloudRes.isResonanceTriggered).toBe(true);
+    expect(cloudRes.actionCode).toBe('CLEAR_FOG');
   });
 });
